@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.0 — 2026-12-01（webhook 必须绑定链与资产；弹窗窗口归属；删旧兼容）
+
+破坏性变更，不保留旧形态。
+
+- **`assertPaymentWebhookMatchesOrder` 的 `assets` 必填**：订单必须写明接受的 `(chainId, assetAddress)`，
+  事件落在别的链或别的代币合约上一律 `asset_mismatch`；不传或传空表则任何事件都不匹配。
+  原来不传时只比币种代码，任意链（含测试网）上同名代币的同额转账都能通过。
+- **弹窗窗口归最后打开它的流程**：所有流程共用一个具名窗口，后一个流程打开时前一个的页面已被导航走。
+  前一个流程此后不能再关窗、摘监听或向窗口发消息；它若在等“窗口被关”，立即按 `POPUP_CLOSED` 结束，
+  若还有另一条通道（relay）在跑则继续等那条通道。原来旧流程结束时会关掉新流程的窗口。
+  弹窗被拦截（`POPUP_BLOCKED`）不夺走任何流程的窗口。
+- **错误消息不再带 `"CODE: "` 前缀**：`err.message` 只是给人看的说明，分支一律用 `err.code`。
+  轮询中止的消息不再以 `ABORTED:` 开头（`code` 仍是 `CANCELLED`）。
+- CONNECT 与 relay 载荷里的 `productType` 是普通字段（未配置时为 `undefined`），不再为旧弹窗特意省略键。
+
 ## 0.9.0 — 2026-11-29（machine-wallet 60c9306：SessionExecute 带余额约束）
 
 `layout_kat.json` 原样重拷。破坏性变更，旧布局链上已拒（invalid instruction data）。
