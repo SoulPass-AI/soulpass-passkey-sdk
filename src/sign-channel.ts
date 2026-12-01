@@ -99,10 +99,8 @@ export class SignChannelClient {
       `${this.apiUrl}${SIGN_CHANNEL_PATH}/result-poll?channelId=` +
       encodeURIComponent(channelId)
     for (;;) {
-      // Message keeps the historical "ABORTED: …" prefix for string-matchers;
-      // the typed code is what callers should branch on.
       if (opts.signal.aborted) {
-        throw new SoulPassError('CANCELLED', 'ABORTED: sign-channel poll aborted')
+        throw new SoulPassError('CANCELLED', 'sign-channel poll aborted')
       }
       try {
         // Signal-aware so an abort mid-flight drops the request instead of
@@ -128,7 +126,7 @@ export class SignChannelClient {
         // Transient relay/network error — keep polling until abort.
       }
       // Sleep, waking early on abort. Resolve-only: the loop head above owns
-      // the single ABORTED throw. Resolving immediately when already aborted
+      // the single abort throw. Resolving immediately when already aborted
       // matters — a listener attached to a settled signal never fires, and
       // the pending timer would pin this closure for a full interval.
       await new Promise<void>((resolve) => {

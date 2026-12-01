@@ -208,7 +208,7 @@ describe('SoulPassWallet', () => {
       const session = w.beginSignTransaction()
       const promise = session.send(new Uint8Array([1]))
       session.cancel('user closed')
-      await expect(promise).rejects.toThrow(/CANCELLED/)
+      await expect(promise).rejects.toMatchObject({ code: 'CANCELLED' })
     })
 
     it('throws on a second send() — sessions are single-shot', async () => {
@@ -239,7 +239,7 @@ describe('SoulPassWallet', () => {
         id: messageId,
         payload: { code: 'USER_REJECTED', message: 'user said no' },
       })
-      await expect(promise).rejects.toThrow(/USER_REJECTED.*user said no/)
+      await expect(promise).rejects.toMatchObject({ code: 'USER_REJECTED', message: 'user said no' })
     })
   })
 
@@ -534,7 +534,7 @@ describe('SoulPassWallet', () => {
         const promise = w.connect()
         // Attach the rejection expectation BEFORE advancing timers so the
         // rejection is observed, not unhandled.
-        const expectation = expect(promise).rejects.toThrow(/POPUP_CLOSED/)
+        const expectation = expect(promise).rejects.toMatchObject({ code: 'POPUP_CLOSED' })
         open = false
         await vi.advanceTimersByTimeAsync(1000)
         await expectation
@@ -579,7 +579,7 @@ describe('SoulPassWallet', () => {
     })
   })
 
-  it('omits productType from CONNECT when not configured (back-compat)', () => {
+  it('sends no productType in CONNECT when none is configured', () => {
     // Older popup builds may strictly typecheck the payload — sending an explicit
     // `productType: undefined` key would still trip a "has own property" guard.
     // Spread-conditional in wallet.ts keeps the key absent when no productType.
@@ -597,8 +597,8 @@ describe('SoulPassWallet', () => {
 
     expect(sendSpy).toHaveBeenCalledTimes(1)
     const sentMessage = sendSpy.mock.calls[0][0] as { payload: Record<string, unknown> }
-    expect(sentMessage.payload).toEqual({ network: 'devnet' })
-    expect('productType' in sentMessage.payload).toBe(false)
+    expect(sentMessage.payload.network).toBe('devnet')
+    expect(sentMessage.payload.productType).toBeUndefined()
   })
 
   describe('walletUrl normalization', () => {

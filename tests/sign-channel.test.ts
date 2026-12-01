@@ -128,7 +128,7 @@ describe('SignChannelClient.pollResult', () => {
     await vi.advanceTimersByTimeAsync(1500)
     const callsBeforeAbort = fetchMock.mock.calls.length
     controller.abort()
-    await expect(resultP).rejects.toThrow('ABORTED')
+    await expect(resultP).rejects.toMatchObject({ code: 'CANCELLED' })
     await vi.advanceTimersByTimeAsync(5000)
     expect(fetchMock.mock.calls.length).toBe(callsBeforeAbort)
   })

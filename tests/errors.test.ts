@@ -40,7 +40,7 @@ describe('typed error contract', () => {
     await expect(codeOf(w.signTransaction(new Uint8Array()))).resolves.toBe('NOT_CONNECTED')
   })
 
-  it('session.cancel() → CANCELLED, message keeps the prefix', async () => {
+  it('session.cancel() → CANCELLED, the reason given is the message', async () => {
     const w = connected()
     setupPopupSpies(w)
     const session = w.beginSignTransaction()
@@ -49,7 +49,7 @@ describe('typed error contract', () => {
     const err = await promise.catch((e) => e)
     expect(isSoulPassError(err)).toBe(true)
     expect(err.code).toBe('CANCELLED')
-    expect(err.message).toBe('CANCELLED: user navigated away')
+    expect(err.message).toBe('user navigated away')
   })
 
   it('second send() on a single-shot session → SESSION_USED', async () => {
@@ -61,7 +61,7 @@ describe('typed error contract', () => {
     await expect(codeOf(session.send(new Uint8Array([2])))).resolves.toBe('SESSION_USED')
   })
 
-  it('popup ERROR payload maps code + "CODE: detail" message', async () => {
+  it('popup ERROR payload maps code + message', async () => {
     const w = connected()
     const { sendSpy, getOnMessage } = setupPopupSpies(w)
     const session = w.beginSignTransaction()
@@ -75,7 +75,7 @@ describe('typed error contract', () => {
     })
     const err = await promise.catch((e) => e)
     expect(err.code).toBe('USER_REJECTED')
-    expect(err.message).toBe('USER_REJECTED: user said no')
+    expect(err.message).toBe('user said no')
   })
 
   it('connect() popup close → POPUP_CLOSED', async () => {

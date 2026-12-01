@@ -175,9 +175,6 @@ export interface SDKConnectMessage {
      * The popup forwards this verbatim to matrix-user's
      * `/auth/passkey/signin/verify` request body as `clientProductType`, which
      * decides the Redis namespace the issued JWT lands in.
-     *
-     * Optional: older popup builds ignore this field, and that's fine for
-     * single-product deployments where popup.productType == caller.productType.
      */
     productType?: string
   }
@@ -347,9 +344,9 @@ export interface PopupConnectSuccessMessage {
      */
     accountAddress: StatePda
     /**
-     * Optional matrix-user session. Present when the popup successfully
-     * completed `/auth/passkey/signin/verify`. Older popup builds (≤ 0.1.x)
-     * omit this field — dApps must treat it as optional for back-compat.
+     * The matrix-user session. Present only for an origin the wallet
+     * forwards its session to (first-party and registered origins); every
+     * other dApp gets the addresses alone.
      */
     session?: SoulPassSession
   }

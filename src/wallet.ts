@@ -1,7 +1,7 @@
 import { PopupManager } from './popup-manager'
 import { PopupSession } from './popup-session'
 import { base64ToUint8Array, uint8ArrayToBase64 } from './encoding'
-import { SoulPassError, isSoulPassErrorCode, soulPassError } from './errors'
+import { SoulPassError, isSoulPassErrorCode } from './errors'
 import { resolveWalletEndpoints } from './matrix-http'
 import { SignChannelClient, generateChannelId, SIGN_CHANNEL_PARAM } from './sign-channel'
 import type {
@@ -57,7 +57,7 @@ const SIGN_CHANNEL_TIMEOUT_MS = 300_000
 function popupError(payload: PopupErrorMessage['payload']): SoulPassError {
   const code = isSoulPassErrorCode(payload.code) ? payload.code : 'UNKNOWN'
   const detail = code === payload.code ? payload.message : `${String(payload.code)}: ${payload.message}`
-  return soulPassError(code, detail)
+  return new SoulPassError(code, detail)
 }
 
 // Once per page load, not per instance — a dApp that constructs the wallet in
@@ -117,8 +117,8 @@ export class SoulPassWallet {
   get accountAddress(): StatePda | null { return this._accountAddress }
   /**
    * The matrix-user JWT the popup obtained during signin. `null` before
-   * `connect()` resolves, or when the popup build predates session
-   * forwarding (≤ 0.1.x).
+   * `connect()` resolves, and for an origin the wallet does not forward its
+   * session to (only first-party and registered origins get one).
    */
   get session(): SoulPassSession | null { return this._session }
 
@@ -145,7 +145,7 @@ export class SoulPassWallet {
       // state spins forever.
       session.watchClose(() => {
         session.dispose()
-        reject(soulPassError('POPUP_CLOSED', 'user closed the wallet window'))
+        reject(new SoulPassError('POPUP_CLOSED', 'user closed the wallet window'))
       })
       // Held by the session until the popup says READY.
       session.send({
@@ -153,7 +153,7 @@ export class SoulPassWallet {
         id,
         payload: {
           network: this.config.network,
-          ...this.productTypeField,
+          productType: this.config.productType,
         },
       })
     })
@@ -268,7 +268,7 @@ export class SoulPassWallet {
 
     session.open('/wallet/pay')
     session.watchClose(() => {
-      rejectPending(soulPassError('POPUP_CLOSED', 'user closed the payment window'))
+      rejectPending(new SoulPassError('POPUP_CLOSED', 'user closed the payment window'))
       session.dispose()
     })
 
@@ -278,7 +278,7 @@ export class SoulPassWallet {
     ): Promise<T> => {
       if (session.closed) {
         return Promise.reject(
-          terminalError ?? soulPassError('CANCELLED', 'payment session is closed'),
+          terminalError ?? new SoulPassError('CANCELLED', 'payment session is closed'),
         )
       }
       return new Promise<T>((resolve, reject) => {
@@ -334,7 +334,7 @@ export class SoulPassWallet {
       },
       cancel: (reason?: string) => {
         if (session.closed) return
-        rejectPending(soulPassError('CANCELLED', reason ?? 'payment session cancelled'))
+        rejectPending(new SoulPassError('CANCELLED', reason ?? 'payment session cancelled'))
         session.dispose()
       },
     }
@@ -383,7 +383,7 @@ export class SoulPassWallet {
     session.watchClose(() => {
       const pending = takePending()
       session.dispose()
-      pending?.reject(soulPassError('POPUP_CLOSED', 'user closed the wallet window'))
+      pending?.reject(new SoulPassError('POPUP_CLOSED', 'user closed the wallet window'))
     })
 
     return {
@@ -391,7 +391,7 @@ export class SoulPassWallet {
         serializedTx: Uint8Array,
         options?: SignTransactionOptions,
       ): Promise<{ signature: string }> => {
-        if (session.closed) return Promise.reject(soulPassError('CANCELLED', 'batch session is closed'))
+        if (session.closed) return Promise.reject(new SoulPassError('CANCELLED', 'batch session is closed'))
         if (currentPending) return Promise.reject(new SoulPassError('SEND_IN_FLIGHT', 'Previous send() is still pending — batch is single-in-flight'))
         return new Promise<{ signature: string }>((resolve, reject) => {
           const id = this.popup.generateId()
@@ -407,7 +407,7 @@ export class SoulPassWallet {
       cancel: (reason?: string): void => {
         const pending = takePending()
         session.dispose()
-        pending?.reject(soulPassError('CANCELLED', reason ?? 'batch session cancelled'))
+        pending?.reject(new SoulPassError('CANCELLED', reason ?? 'batch session cancelled'))
       },
     }
   }
@@ -514,8 +514,8 @@ export class SoulPassWallet {
     this._session = session ?? null
     this.emit('connect', payload.walletAddress)
     // Separate event so session subscribers don't have to poll the getter
-    // or race the 'connect' event. Fired only when the popup actually
-    // forwarded a session — pre-session popup builds emit 'connect' alone.
+    // or race the 'connect' event. Fired only when the wallet forwarded a
+    // session — an origin it does not forward to gets 'connect' alone.
     if (session) this.emit('session', session)
     return result
   }
@@ -530,13 +530,6 @@ export class SoulPassWallet {
       walletAddress: this._accountAddress!,
       network: this.config.network,
     }
-  }
-
-  /** Spread-conditional so wire payloads omit the key entirely when unset —
-   * older popup builds strictly typecheck payloads and would trip on an
-   * explicit `productType: undefined`. */
-  private get productTypeField(): { productType?: string } {
-    return this.config.productType ? { productType: this.config.productType } : {}
   }
 
   private buildSignTxPayload(
@@ -624,7 +617,7 @@ export class SoulPassWallet {
     // deadline ends the flow.
     if (!secondLeg) {
       session.watchClose(() => {
-        pending?.reject(soulPassError('POPUP_CLOSED', 'user closed the wallet window'))
+        pending?.reject(new SoulPassError('POPUP_CLOSED', 'user closed the wallet window'))
         cleanup()
       })
     }
@@ -636,7 +629,7 @@ export class SoulPassWallet {
         }
         sendCalled = true
         if (session.closed) {
-          return Promise.reject(soulPassError('CANCELLED', 'session was cancelled before send'))
+          return Promise.reject(new SoulPassError('CANCELLED', 'session was cancelled before send'))
         }
         return new Promise<R>((resolve, reject) => {
           pending = { resolve, reject }
@@ -666,7 +659,7 @@ export class SoulPassWallet {
       cancel: (reason?: string) => {
         if (session.closed) return
         if (pending) {
-          pending.reject(soulPassError('CANCELLED', reason ?? 'session cancelled'))
+          pending.reject(new SoulPassError('CANCELLED', reason ?? 'session cancelled'))
         }
         cleanup()
       },
@@ -700,7 +693,7 @@ export class SoulPassWallet {
         // fields omitted, not undefined) — spread it rather than restating
         // that policy here.
         ...payload,
-        ...this.productTypeField,
+        productType: this.config.productType,
       })
       if (!delivered) return
       let result
@@ -712,16 +705,16 @@ export class SoulPassWallet {
       if (result.status === 'completed' && result.signature) {
         settle({ result: { signature: result.signature } })
       } else if (result.status === 'cancelled') {
-        settle({ error: soulPassError('USER_REJECTED', 'cancelled in app') })
+        settle({ error: new SoulPassError('USER_REJECTED', 'cancelled in app') })
       } else {
         settle({
-          error: soulPassError('SIGN_FAILED', result.message ?? 'app signer failed'),
+          error: new SoulPassError('SIGN_FAILED', result.message ?? 'app signer failed'),
         })
       }
     })()
 
     const deadline = setTimeout(
-      () => settle({ error: soulPassError('TIMEOUT', 'no signer responded') }),
+      () => settle({ error: new SoulPassError('TIMEOUT', 'no signer responded') }),
       SIGN_CHANNEL_TIMEOUT_MS,
     )
 

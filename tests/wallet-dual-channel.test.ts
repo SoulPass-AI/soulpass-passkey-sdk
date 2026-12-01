@@ -146,7 +146,7 @@ describe('dual-channel beginSignTransaction', () => {
     const p = session.send(new Uint8Array([1]))
     p.catch(() => {})
     await vi.advanceTimersByTimeAsync(2500)
-    await expect(p).rejects.toThrow('USER_REJECTED')
+    await expect(p).rejects.toMatchObject({ code: 'USER_REJECTED' })
   })
 
   it('popup closing does NOT kill a channel flow — relay leg finishes it', async () => {
@@ -172,7 +172,7 @@ describe('dual-channel beginSignTransaction', () => {
     p.catch(() => {})
     h.setPopupOpen(false)
     await vi.advanceTimersByTimeAsync(600)
-    await expect(p).rejects.toThrow('POPUP_CLOSED')
+    await expect(p).rejects.toMatchObject({ code: 'POPUP_CLOSED' })
   })
 
   it('rejects with TIMEOUT when no signer ever responds', async () => {
@@ -182,7 +182,7 @@ describe('dual-channel beginSignTransaction', () => {
     const p = session.send(new Uint8Array([1]))
     p.catch(() => {})
     await vi.advanceTimersByTimeAsync(301_000)
-    await expect(p).rejects.toThrow('TIMEOUT')
+    await expect(p).rejects.toMatchObject({ code: 'TIMEOUT' })
   })
 
   it('send() survives a popup that already died when the channel leg exists', async () => {
@@ -210,6 +210,6 @@ describe('dual-channel beginSignTransaction', () => {
     const pollsAtCancel = calls.filter((c) => c.url.includes('result-poll')).length
     await vi.advanceTimersByTimeAsync(10_000)
     expect(calls.filter((c) => c.url.includes('result-poll')).length).toBe(pollsAtCancel)
-    await expect(p).rejects.toThrow('CANCELLED')
+    await expect(p).rejects.toMatchObject({ code: 'CANCELLED' })
   })
 })

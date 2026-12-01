@@ -3,11 +3,8 @@
  *
  * Every rejection a dApp can observe from `connect()` / `beginSign*()` /
  * `session.send()` carries a machine-readable {@link SoulPassError.code} so
- * callers branch on `err.code`, never on message text. The wallet-flow
- * rejections that existed pre-0.3 keep their historical `"CODE: detail"`
- * message shape (built by {@link soulPassError}) so consumers that
- * string-match prefixes keep working unchanged; layers added after the typed
- * contract (payments, popup guards) construct {@link SoulPassError} directly.
+ * callers branch on `err.code`, never on message text — the message is for a
+ * person reading a log.
  */
 
 // Single source for the code inventory — the exported union type and the
@@ -121,14 +118,6 @@ export class SoulPassError extends Error {
 export function isSoulPassError(err: unknown): err is SoulPassError {
   if (err instanceof SoulPassError) return true
   return err instanceof Error && isSoulPassErrorCode((err as { code?: unknown }).code)
-}
-
-/** Builds the historical `"CODE: detail"` message shape pre-0.3 string-matchers
- * rely on — the prefix rule lives here, next to the contract that declares it,
- * not restated at each throw site. Used by the wallet popup flows; layers whose
- * messages postdate the typed contract construct SoulPassError directly. */
-export function soulPassError(code: SoulPassErrorCode | PaymentErrorCode, detail: string): SoulPassError {
-  return new SoulPassError(code, `${code}: ${detail}`)
 }
 
 // Kept next to the code inventory so a future "the payer walked away" code
