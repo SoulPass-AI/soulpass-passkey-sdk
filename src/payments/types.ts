@@ -140,7 +140,7 @@ export interface DirectPaymentInput {
    * derived from a spoofable `Origin`, so it is not proof of ownership: a signed event
    * may describe a payment someone else created against your URL. Before fulfilling,
    * run `verifyPaymentWebhook` and then `assertPaymentWebhookMatchesOrder` (recipient,
-   * currency, amount and `reference` must match your order) — see PAYMENTS.md.
+   * chain and asset, amount and `reference` must match your order) — see PAYMENTS.md.
    */
   webhookUrl?: string
 }

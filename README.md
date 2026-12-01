@@ -92,7 +92,7 @@ const { pay, paying, error } = useSoulPassPayments()
 it fires only after canonical on-chain verification, but it fires in the payer's browser,
 which your server must not trust and which may already be closed. Ship goods from your
 webhook endpoint after verifying the Ed25519 signature **and** checking that the event is
-your order — reference, currency, amount and a recipient address you own
+your order — reference, amount, the chain and token contract you accept, and a recipient address you own
 (`verifyPaymentWebhook` + `assertPaymentWebhookMatchesOrder` from
 `@soulpass/passkey-sdk/payments`). A signature alone is not enough: anyone can create a
 direct payment that names your webhook URL. Treat the resolved promise as UI state.

@@ -40,7 +40,7 @@ function event(overrides: {
           rail: 'solana_spl',
           network: 'SOLANA',
           chain_type: 'SOLANA',
-          chain_id: overrides.chainId ?? 'mainnet',
+          chain_id: overrides.chainId ?? 'mainnet-beta',
           asset: 'USDC',
           asset_address: overrides.asset ?? 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
           amount: '10500000',
@@ -53,7 +53,13 @@ function event(overrides: {
   }
 }
 
-const ORDER = { reference: 'order-42', amount: '10.50', recipients: [MERCHANT_SOL, MERCHANT_EVM] }
+const USDC_SOLANA = { chainId: 'mainnet-beta', assetAddress: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' }
+const ORDER = {
+  reference: 'order-42',
+  amount: '10.50',
+  recipients: [MERCHANT_SOL, MERCHANT_EVM],
+  assets: [USDC_SOLANA],
+}
 
 describe('assertPaymentWebhookMatchesOrder', () => {
   it('accepts a succeeded payment of exactly this order to an owned address', () => {
@@ -96,11 +102,18 @@ describe('assertPaymentWebhookMatchesOrder', () => {
       .toThrow(expect.objectContaining({ reason: 'malformed_body' }))
   })
 
-  it('enforces an asset allowlist when given', () => {
-    const assets = [{ chainId: 'mainnet', assetAddress: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' }]
-    expect(() => assertPaymentWebhookMatchesOrder(event(), { ...ORDER, assets })).not.toThrow()
-    expect(() => assertPaymentWebhookMatchesOrder(event({ chainId: 'devnet' }), { ...ORDER, assets }))
-      .toThrow(expect.objectContaining({ reason: 'asset_mismatch' }))
+  it('refuses the same amount of the same currency on a chain or token contract the order does not accept', () => {
+    const mismatch = expect.objectContaining({ reason: 'asset_mismatch' })
+    expect(() => assertPaymentWebhookMatchesOrder(event({ chainId: 'devnet' }), ORDER)).toThrow(mismatch)
+    expect(() => assertPaymentWebhookMatchesOrder(event({ asset: 'FakeUsdcMint1111111111111111111111111111111' }), ORDER))
+      .toThrow(mismatch)
+  })
+
+  it('accepts nothing for an order that names no chain and asset', () => {
+    const mismatch = expect.objectContaining({ reason: 'asset_mismatch' })
+    expect(() => assertPaymentWebhookMatchesOrder(event(), { ...ORDER, assets: [] })).toThrow(mismatch)
+    const { assets: _omitted, ...unbound } = ORDER
+    expect(() => assertPaymentWebhookMatchesOrder(event(), unbound as typeof ORDER)).toThrow(mismatch)
   })
 })
 

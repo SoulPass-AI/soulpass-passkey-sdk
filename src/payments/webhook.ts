@@ -14,8 +14,10 @@
  * event describes — possibly one an attacker created with your webhook URL,
  * your order id as `reference`, their own address as recipient, and a price of
  * one cent. Only the merchant knows the order, so only the merchant can reject
- * that: recipient, currency, amount and reference must all match the order your
- * server holds.
+ * that: recipient, chain and asset, amount and reference must all match the
+ * order your server holds. `currency` is only a label — the same code names a
+ * worthless token on a test network — so the asset is matched by chain and
+ * contract address, never by name alone.
  *
  * Runs on any runtime with WebCrypto Ed25519 (Node ≥ 20, Deno, Bun, Workers).
  */
@@ -178,11 +180,12 @@ export interface ExpectedPaymentOrder {
   /** Every address you accept funds on (Solana base58 and/or EVM 0x). */
   recipients: readonly string[]
   /**
-   * Optional allowlist of `(chain_id, asset_address)` pairs. Recommended when
-   * you only reconcile specific chains; omitted, any asset the server resolved
-   * for `currency` is accepted.
+   * Every `(chain, asset contract)` you accept as payment for this order,
+   * written as the event carries them in `transaction.chain_id` and
+   * `transaction.asset_address`. Required: an event that settled on any other
+   * pair is refused, and an empty list accepts nothing.
    */
-  assets?: readonly { chainId: string; assetAddress: string }[]
+  assets: readonly { chainId: string; assetAddress: string }[]
 }
 
 /**
@@ -218,15 +221,21 @@ export function assertPaymentWebhookMatchesOrder(
   if (typeof recipient !== 'string' || !expected.recipients.some((own) => sameAddress(own, recipient))) {
     throw new PaymentWebhookError('recipient_mismatch', 'Funds did not go to an address you own.')
   }
-  if (expected.assets) {
-    const chainId = String(intent.transaction.chain_id)
-    const asset = intent.transaction.asset_address
-    const allowed = expected.assets.some(
-      (candidate) => candidate.chainId === chainId && sameAddress(candidate.assetAddress, asset),
+  // Not optional: without it, the same amount of a same-named token on any
+  // chain the platform serves — a test network included — passes every check above.
+  const { chain_id: chainId, asset_address: asset } = intent.transaction
+  const accepted = Array.isArray(expected.assets) ? expected.assets : []
+  const allowed =
+    typeof chainId === 'string' &&
+    typeof asset === 'string' &&
+    accepted.some((candidate) => candidate.chainId === chainId && sameAddress(candidate.assetAddress, asset))
+  if (!allowed) {
+    throw new PaymentWebhookError(
+      'asset_mismatch',
+      accepted.length === 0
+        ? 'No accepted chain/asset was given for this order (expected.assets), so no event can match it.'
+        : 'Event settled on a chain/asset you do not accept.',
     )
-    if (!allowed) {
-      throw new PaymentWebhookError('asset_mismatch', 'Event settled on a chain/asset you do not accept.')
-    }
   }
 }
 

@@ -226,7 +226,9 @@ server must check, every time, before fulfilling:
   you cannot match);
 - `amount.currency` and `amount.value` / `amount.decimals` equal that order's price;
 - `transaction.recipient` is one of **your** receiving addresses;
-- optionally, `(transaction.chain_id, transaction.asset_address)` is a pair you accept.
+- `(transaction.chain_id, transaction.asset_address)` is a pair you accept. A currency
+  code is only a label: the same amount of a same-named token on another chain, a test
+  network included, matches everything above.
 
 The payments entry ships both halves (Node ≥ 20 or any runtime with WebCrypto Ed25519):
 
@@ -246,11 +248,17 @@ export async function POST(req: Request) {
     amount: order.price,          // "10.50" — the same string you passed to pay()
     currency: 'USDC',
     recipients: [MERCHANT_SOLANA, MERCHANT_EVM],
+    assets: ACCEPTED_ASSETS,      // required — every (chainId, assetAddress) you take
   })
   await fulfil(order)             // idempotently, keyed by SoulPass-Event-Id / order
   return new Response(null, { status: 204 })
 }
 ```
+
+`assets` is required, and an order with none matches no event. List each chain and
+token contract you accept, as the event writes them in `transaction.chain_id` and
+`transaction.asset_address` — the `chainId` and `assetAddress` of the settlement options
+you offer.
 
 Both throw `PaymentWebhookError` (with a machine-readable `reason`) on any mismatch;
 respond non-2xx and do not fulfil. The same checks apply to anything you learn through
