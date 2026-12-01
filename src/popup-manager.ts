@@ -7,6 +7,7 @@ export class PopupManager {
   private walletOrigin: string
   private popup: Window | null = null
   private messageHandler: ((event: MessageEvent) => void) | null = null
+  private evictHolder: (() => void) | null = null
   private counter = 0
 
   constructor(walletOrigin: string) {
@@ -23,7 +24,15 @@ export class PopupManager {
     return `popup=yes,width=${POPUP_WIDTH},height=${POPUP_HEIGHT},left=${left},top=${top}`
   }
 
-  open(path: string): Window {
+  /**
+   * Open the wallet window for one flow. Every flow shares the one named
+   * window, so opening it for a new flow navigates the previous flow's window
+   * away. `onEvicted` is how that previous flow learns it no longer holds the
+   * window: it runs once, when a later `open()` succeeds, and after it the
+   * evicted flow must not send to, listen on or close the window. A blocked
+   * `open()` evicts nobody.
+   */
+  open(path: string, onEvicted: () => void): Window {
     // The wallet popup refuses to handshake without a pinned dApp origin — it
     // uses this value to target postMessage replies so a malicious site can't
     // scrape signed results by timing window.opener. Failing loud here beats
@@ -60,7 +69,10 @@ export class PopupManager {
     if (!popup) {
       throw new SoulPassError('POPUP_BLOCKED', 'Popup blocked. Please allow popups for this site.')
     }
+    const evict = this.evictHolder
+    this.evictHolder = onEvicted
     this.popup = popup
+    evict?.()
     return popup
   }
 
@@ -94,6 +106,7 @@ export class PopupManager {
       this.popup.close()
     }
     this.popup = null
+    this.evictHolder = null
   }
 
   get isOpen(): boolean {

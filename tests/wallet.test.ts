@@ -132,6 +132,7 @@ describe('SoulPassWallet', () => {
       // iOS universal-link takeover knows which mailbox to claim.
       expect(openSpy).toHaveBeenCalledWith(
         expect.stringMatching(new RegExp(`^/wallet/sign\\?channel=${CHANNEL_ID_CHARS}$`)),
+        expect.any(Function),
       )
     })
 
@@ -272,7 +273,7 @@ describe('SoulPassWallet', () => {
       const { openSpy, sendSpy, getOnMessage } = setupPopupSpies(w)
       const session = w.beginPaymentAuthorization()
 
-      expect(openSpy).toHaveBeenCalledWith('/wallet/pay')
+      expect(openSpy).toHaveBeenCalledWith('/wallet/pay', expect.any(Function))
       const accountsPromise = session.getPaymentAccounts(intent, 'pdt_test_token')
       expect(sendSpy).not.toHaveBeenCalled()
 
@@ -515,7 +516,7 @@ describe('SoulPassWallet', () => {
       const w = new SoulPassWallet({ network: 'devnet' })
       const { openSpy } = setupPopupSpies(w)
       expect(() => w.beginPaymentAuthorization()).not.toThrow()
-      expect(openSpy).toHaveBeenCalledWith('/wallet/pay')
+      expect(openSpy).toHaveBeenCalledWith('/wallet/pay', expect.any(Function))
     })
   })
 

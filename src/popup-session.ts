@@ -1,5 +1,6 @@
 import type { PopupManager } from './popup-manager'
 import type { SDKMessage, PopupMessage } from './types'
+import { SoulPassError } from './errors'
 
 /**
  * One cross-origin request/response channel bound to a wallet popup.
@@ -27,6 +28,9 @@ export class PopupSession {
   private disposed = false
   private stopWatchdog: (() => void) | null = null
   private onClose: (() => void) | null = null
+  private route: ((msg: PopupMessage) => void) | null = null
+  /** True from a successful `open()` until this channel closes the window or a later flow takes it. */
+  private holdsWindow = false
 
   constructor(popup: PopupManager) {
     this.popup = popup
@@ -44,7 +48,7 @@ export class PopupSession {
    * current id changes between sends on the same channel.
    */
   listen(matchId: () => string | null, handler: (msg: PopupMessage) => void): void {
-    this.popup.onMessage((msg: PopupMessage) => {
+    this.route = (msg: PopupMessage) => {
       if (this.disposed) return
       if (msg.type === 'READY') {
         this.ready = true
@@ -55,12 +59,19 @@ export class PopupSession {
       }
       if ('id' in msg && msg.id !== matchId()) return
       handler(msg)
-    })
+    }
   }
 
-  /** Open the popup. Must run in the user-activation tick. */
+  /**
+   * Open the popup and take the window. Must run in the user-activation tick.
+   *
+   * The window is taken only here, and only if it opened: until then the flow
+   * that held it keeps its listener, so a blocked popup costs it nothing.
+   */
   open(path: string): void {
-    this.popup.open(path)
+    this.popup.open(path, () => this.evicted())
+    this.holdsWindow = true
+    if (this.route) this.popup.onMessage(this.route)
   }
 
   /**
@@ -76,9 +87,13 @@ export class PopupSession {
     })
   }
 
-  /** Send now, or hold until READY. Silently ignored once disposed. */
+  /**
+   * Send now, or hold until READY. Silently ignored once disposed; throws
+   * `POPUP_CLOSED` when the window is gone — closed, or taken by a later flow.
+   */
   send(message: SDKMessage): void {
     if (this.disposed) return
+    if (!this.holdsWindow) throw new SoulPassError('POPUP_CLOSED', 'Popup is not open')
     if (this.ready) this.popup.send(message)
     else this.queued = message
   }
@@ -94,11 +109,32 @@ export class PopupSession {
   dispose(options: { keepWindowOpen?: boolean } = {}): void {
     if (this.disposed) return
     this.disposed = true
+    this.releaseWindow()
+    if (!this.holdsWindow) return
+    this.holdsWindow = false
+    if (options.keepWindowOpen) this.popup.removeMessageHandler()
+    else this.popup.close()
+  }
+
+  /**
+   * A later flow opened the wallet window, which navigated this one's page
+   * away. The window and its listener are that flow's now: this channel may
+   * no longer send to, listen on or close it — closing it here is what used to
+   * shut the new flow's window. A flow watching for a closed window is told
+   * exactly that; one with another leg still in play carries on through it.
+   */
+  private evicted(): void {
+    if (this.disposed) return
+    this.holdsWindow = false
+    const onClose = this.onClose
+    this.releaseWindow()
+    onClose?.()
+  }
+
+  private releaseWindow(): void {
     this.queued = null
     this.onClose = null
     this.stopWatchdog?.()
     this.stopWatchdog = null
-    if (options.keepWindowOpen) this.popup.removeMessageHandler()
-    else this.popup.close()
   }
 }
