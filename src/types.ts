@@ -10,8 +10,8 @@
 //
 // Both are base58 strings, so a plain `string` type cannot stop the recurring
 // 0x7d2 ConstraintSigner bug where the vault PDA leaks into the state PDA
-// slot (`predictNextExecuteNonce` against a SystemProgram-owned account
-// silently returns 0). Branding them as nominal types makes such misuse a
+// slot (`predictNextExecuteNonce` against the vault — a SystemProgram-owned
+// account with no data — reads as "not deployed" and returns 0). Branding them as nominal types makes such misuse a
 // compile error at every API boundary.
 //
 // Stamp the brand with `validateVaultPda` / `validateStatePda`: they throw on

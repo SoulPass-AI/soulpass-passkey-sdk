@@ -292,7 +292,9 @@ export async function getWalletState(
   walletAddress: StatePdaKey,
 ): Promise<MachineWalletState> {
   const account = await connection.getAccountInfo(walletAddress, 'confirmed')
-  if (!account || !account.data) {
+  // Anyone can send lamports to an undeployed PDA: it then exists, system-owned, with no
+  // data. That is still "not deployed" (the program's init path accepts a pre-funded PDA).
+  if (!account || !account.data || account.data.length === 0) {
     // A PublicKey is already a valid 32-byte key; only the brand is added.
     throw new WalletNotDeployedError(walletAddress.toBase58() as StatePda)
   }

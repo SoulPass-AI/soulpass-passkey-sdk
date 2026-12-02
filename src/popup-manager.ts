@@ -86,8 +86,9 @@ export class PopupManager {
   onMessage(handler: (message: PopupMessage) => void): void {
     this.removeMessageHandler()
     this.messageHandler = (event: MessageEvent) => {
-      if (event.source !== this.popup) return
+      if (!this.popup || event.source !== this.popup) return
       if (event.origin !== this.walletOrigin) return
+      if (typeof event.data !== 'object' || event.data === null) return
       handler(event.data as PopupMessage)
     }
     window.addEventListener('message', this.messageHandler)

@@ -51,6 +51,16 @@ describe('predictNextExecuteNonce', () => {
     expect(nonce).toBe(0n)
   })
 
+  it('审计 2026-12-02: a dusted, still-undeployed PDA (system-owned, no data) is 0n, not a parse error', async () => {
+    const connection = makeConnection(async () => ({
+      data: Buffer.alloc(0),
+      executable: false,
+      lamports: 890_880,
+      owner: Keypair.generate().publicKey,
+    }))
+    expect(await predictNextExecuteNonce(connection, walletAddress)).toBe(0n)
+  })
+
   it('reads the live nonce as u64 little-endian from offset 36', async () => {
     const connection = makeConnection(async () => ({
       data: makeAccountBody(0x0102030405060708n),

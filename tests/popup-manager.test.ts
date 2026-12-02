@@ -39,16 +39,35 @@ describe('PopupManager', () => {
     expect(handler).not.toHaveBeenCalled()
   })
 
-  it('accepts messages from correct origin', () => {
+  const fromPopup = (source: unknown, data: unknown) => {
+    const event = new MessageEvent('message', { data, origin: 'https://soulpass.ai' })
+    Object.defineProperty(event, 'source', { value: source })
+    window.dispatchEvent(event)
+  }
+
+  it('accepts messages from its own popup at the wallet origin', () => {
+    const popup = { closed: false, close: vi.fn(), focus: vi.fn(), postMessage: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window)
+    manager.open('https://soulpass.ai/wallet/connect')
     const handler = vi.fn()
     manager.onMessage(handler)
 
-    const event = new MessageEvent('message', {
-      data: { type: 'READY' },
-      origin: 'https://soulpass.ai',
-    })
-    window.dispatchEvent(event)
-
+    fromPopup(popup, { type: 'READY' })
     expect(handler).toHaveBeenCalledWith({ type: 'READY' })
+
+    // 审计 2026-12-02: right origin, wrong window; and a non-object payload.
+    handler.mockClear()
+    fromPopup({}, { type: 'READY' })
+    fromPopup(popup, 'READY')
+    fromPopup(popup, null)
+    expect(handler).not.toHaveBeenCalled()
+    vi.restoreAllMocks()
+  })
+
+  it('accepts nothing while no popup is open, even from the wallet origin with a null source', () => {
+    const handler = vi.fn()
+    manager.onMessage(handler)
+    fromPopup(null, { type: 'READY' })
+    expect(handler).not.toHaveBeenCalled()
   })
 })

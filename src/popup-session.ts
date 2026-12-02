@@ -57,7 +57,7 @@ export class PopupSession {
         if (pending) this.popup.send(pending)
         return
       }
-      if ('id' in msg && msg.id !== matchId()) return
+      if (!('id' in msg) || msg.id !== matchId()) return
       handler(msg)
     }
   }
