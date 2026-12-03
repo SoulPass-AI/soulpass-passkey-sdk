@@ -133,6 +133,7 @@ function directIntent(input: CreateDirectPaymentInput): PaymentIntent {
   const money = (value: bigint) => ({ value: value.toString(), decimals: 6, currency: input.currency })
   const gross = BigInt(whole + fraction.padEnd(6, '0'))
   return paymentIntent({
+    merchant: { id: 'siya', name: 'Siya', domain: 'siya.ai', orderId: input.reference ?? input.idempotencyKey },
     presentment: money(gross),
     settlementOptions: input.settlementOptions.map(({ network, recipient }) => {
       const base = network === 'SOLANA' ? SOLANA_OPTION : { ...EVM_OPTION, id: `pmo_${network.toLowerCase()}`, network }
@@ -453,6 +454,7 @@ describe('SoulPassPayments', () => {
       ['a network not asked for', (i) => ({
         ...i, settlementOptions: [...i.settlementOptions, { ...EVM_OPTION, id: 'pmo_eth', network: 'ETHEREUM', amount: i.presentment }],
       })],
+      ['another order reference', (i) => ({ ...i, merchant: { ...i.merchant, orderId: 'ORDER-OTHER' } })],
       ['an option for another amount', (i) => ({
         ...i, settlementOptions: i.settlementOptions.map((o) => ({ ...o, amount: { ...o.amount, value: '1' } })),
       })],

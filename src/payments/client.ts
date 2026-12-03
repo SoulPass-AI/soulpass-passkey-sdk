@@ -115,12 +115,12 @@ export class SoulPassPayments {
     }))
     let created
     try {
-      created = await this.provider.createDirect({
-        ...direct,
-        idempotencyKey: generateIdempotencyKey(() => this.idempotencySalt(), direct.reference),
-      })
+      const idempotencyKey = generateIdempotencyKey(() => this.idempotencySalt(), direct.reference)
+      created = await this.provider.createDirect({ ...direct, idempotencyKey })
       assertPaymentIntent(created.paymentIntent)
-      assertIntentMatchesDirectInput(created.paymentIntent, direct)
+      // The server records the order under the merchant's reference, or under
+      // the idempotency key when there is none.
+      assertIntentMatchesDirectInput(created.paymentIntent, direct, direct.reference ?? idempotencyKey)
       assertClientSecret(created.clientSecret)
       assertDisplayToken(created.displayToken)
       this.rememberDirectSecret(created.paymentIntent.id, {
@@ -676,12 +676,14 @@ function assertSettlementOption(option: PaymentSettlementOption, paymentIntentId
 function assertIntentMatchesDirectInput(
   intent: PaymentIntent,
   direct: ReturnType<typeof normalizeDirectPayment>,
+  orderId: string,
 ): void {
   const fail = (what: string): never => {
     throw new PaymentError('PAYMENT_INTENT_INVALID', `PaymentIntent ${what} does not match the payment request.`, {
       paymentIntentId: intent.id,
     })
   }
+  if (intent.merchant.orderId !== orderId) fail('order reference')
   const { presentment } = intent
   if (presentment.currency !== direct.currency
     || BigInt(presentment.value) !== scaleDecimal(direct.amount, presentment.decimals)) fail('price')
