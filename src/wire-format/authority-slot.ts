@@ -25,7 +25,7 @@ export const SigScheme = {
 export type SigSchemeValue = (typeof SigScheme)[keyof typeof SigScheme];
 
 /** `AuthoritySlot::is_known_scheme`. */
-export function isKnownSigScheme(b: number): b is SigSchemeValue {
+function isKnownSigScheme(b: number): b is SigSchemeValue {
   return b === SigScheme.Secp256r1 || b === SigScheme.Ed25519 || b === SigScheme.Webauthn;
 }
 

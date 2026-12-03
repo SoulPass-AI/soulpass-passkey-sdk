@@ -663,7 +663,8 @@ function assertSettlementOption(option: PaymentSettlementOption, paymentIntentId
   // fields together, so they buy no security; what they do buy is a hard
   // version gate — a new fee model or settlement rail would make this SDK
   // reject intents the server legitimately issued. Those invariants belong to
-  // the issuer and to the KAT vectors in the cross-language contract table.
+  // the issuer (the payment wire is hand-mirrored, with no shared vectors:
+  // ARCHITECTURE.md).
 }
 
 /**

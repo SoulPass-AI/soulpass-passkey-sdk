@@ -31,7 +31,7 @@ interface ResponseEnvelope<T> {
  * factory joins with it and the 404 diagnostic below derives its example from
  * it, so the convention can't drift between the two.
  */
-export const PAYMENT_API_SERVICE_PATH = '/system/v1'
+const PAYMENT_API_SERVICE_PATH = '/system/v1'
 
 /** Payment API base for a platform API root (e.g. `https://api.soulpass.ai/api`).
  * Collapses a trailing slash before joining — `normalizeBaseUrl()` only trims

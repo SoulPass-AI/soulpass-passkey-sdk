@@ -82,7 +82,8 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
 
   /**
    * Matrix-user JWT obtained during the passkey signin popup. Null when
-   * disconnected, or when the popup build predates session forwarding.
+   * disconnected, and for an origin the wallet does not forward its session
+   * to (only first-party and registered origins get one).
    * Read after `connect()` resolves, or subscribe to the
    * `'soulpass-session'` event to be notified on each connection.
    */
@@ -197,7 +198,8 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
   /**
    * SoulPass signs + submits in a single WebAuthn-bound step. There is no
    * "pre-signed tx" to hand back to the dApp — attempting to return one would
-   * lose the on-chain ExecuteWebAuthn wrapper. dApps should use sendTransaction.
+   * lose the Execute wrapper and the passkey signature beside it. dApps should
+   * use sendTransaction.
    */
   async signTransaction<T extends Transaction | VersionedTransaction>(_transaction: T): Promise<T> {
     throw new WalletSignTransactionError(

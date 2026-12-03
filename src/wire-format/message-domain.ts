@@ -2,7 +2,7 @@
  * SoulPass signed-message domain separation — the cross-device contract for
  * "sign this arbitrary message" flows. Any byte-level drift here breaks every
  * previously-signed message and every dApp verifier. TS-only today: no Swift
- * or Rust counterpart exists yet (tracked in the README contract table).
+ * or Rust counterpart exists yet (tracked in the ARCHITECTURE.md contract table).
  */
 
 import { concatBytes, u32LE } from './_bytes';

@@ -56,8 +56,11 @@ SDK opens the wallet synchronously in the click handler, creates the intent,
 and keeps its capability secret internal. A merchant can therefore start with
 only self-custodied addresses.
 
-When an opaque `reference` is supplied, the SDK hashes it into a stable
-Origin-scoped idempotency key. A submitted-but-unconfirmed payment keeps its
+When an opaque `reference` is supplied, the SDK hashes it with a random
+per-browser salt into a stable idempotency key, so a retry from the same
+browser reaches the same intent and another browser cannot claim the key. The
+salt lives in the checkout origin's localStorage as
+`soulpass_direct_payment_salt_v1` (in memory only where storage is blocked). A submitted-but-unconfirmed payment keeps its
 short-lived capability in tab-scoped session storage, so
 `retrieveDirectPayment(paymentIntentId)` can recover canonical state without
 turning that capability into developer configuration.

@@ -18,8 +18,9 @@ const P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
 const B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
 
 /**
- * Exported so callers outside this module (e.g. `evm-pop.ts`, whose pubkey
- * wire format is raw big-endian x‖y rather than SEC1-compressed) can feed
+ * Exported so callers outside this module (e.g. EVM owner proof-of-possession
+ * code, whose pubkey wire format is raw big-endian x‖y rather than
+ * SEC1-compressed) can feed
  * {@link isOnP256Curve} without re-deriving this conversion.
  */
 export function bytesToBigIntBE(bytes: Uint8Array): bigint {
@@ -46,8 +47,8 @@ export function isOnP256Curve(x: bigint, y: bigint): boolean {
 }
 
 /**
- * Private hex parser with the same acceptance rules as soulpass-ai's
- * `lib/hex.ts`: optional 0x/0X prefix, even length, full-string validation
+ * Private hex parser with the same acceptance rules as the web wallet's hex
+ * parser: optional 0x/0X prefix, even length, full-string validation
  * (a pair like "9g" must throw, not parse as 9). The KAT fixture's
  * invalidShape vectors pin these rules.
  */
@@ -99,8 +100,8 @@ export function compressP256(xHex: string, yHex: string): Uint8Array {
 
 /**
  * Convert a DER-encoded ECDSA (P-256) signature — what WebAuthn browsers
- * return — into raw r||s (32+32 = 64 bytes) which is what the MachineWallet
- * on-chain `execute_webauthn` instruction expects.
+ * return — into raw r||s (32+32 = 64 bytes), the form the secp256r1
+ * precompile instruction beside a MachineWallet Execute carries.
  *
  * Also applies low-s normalization (s → n-s if s > n/2) to produce a
  * canonical signature. Solana's webauthn.rs verifier rejects high-s to
