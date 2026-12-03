@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.11.0 — 2026-12-03（signMessage 绑定请求来源；restore 校验 vault 归属；relay 截止时先问结算方）
+
+破坏性变更，不保留旧形态。
+
+- **signMessage 的签名只对请求它的 origin 成立**：challenge 原文改为
+  `'\x19SoulPass Signed Message v2:\n' || u32le(len(origin)) || origin || u32le(len(message)) || message`，
+  origin 取浏览器报给钱包弹窗的 opener origin。旧原文直接删除，旧签名不能冒充新签名。
+  `domainSeparate(origin, message)` 的 origin 必填，非规范 origin 抛 `TypeError`。
+  字节契约是 `tests/fixtures/message-domain-vectors.json`，soulpass-ai 钱包弹窗固定了一份字节副本。
+- **新增 `verifySignedMessage`**（`./protocol`）：校验 challenge、clientDataJSON、rpIdHash、UP/UV 和 P-256 签名。
+  返回 `true` 不证明新鲜度和钱包归属：nonce 和「公钥是预期钱包的 authority」仍由调用方检查（见 README）。
+- **`restoreSession` 要求 `walletAddress` 是 `accountAddress` 的主 vault**：校验在核心
+  `SoulPassWallet.restoreSession`，React provider、原生用法和 adapter 都经过它。原来只有 adapter 校验，
+  被改写的地址能经 React 恢复成任意收款地址。PDA 派生改为不依赖 web3 的单一实现（`wire-format/program-address.ts`），
+  与 web3.js `findProgramAddressSync` 对拍。
+- **`getWalletState` 只读程序拥有的账户**：被转入 SOL 的未部署钱包 PDA 仍按未部署处理。
+- **弹窗消息必须来自当前打开的弹窗**：没有弹窗时，不再接受 source 为 null 的消息。
+- **dual-channel 签名**：
+  - 截止时先 cancel relay mailbox，再判定结局。app 已 commit 时等结果，宽限期内结果没回来就报
+    `SIGN_FAILED`（「先查链再重试」），不再报 `TIMEOUT` 引导 dApp 重发一笔正在上链的交易。
+  - 流程不是因 relay 的回答而结束时（弹窗胜出、取消、超时），关闭 relay mailbox。
+  - relay 的 `completed` 必须带 64 字节 base58 交易签名，否则报 `PROTOCOL_ERROR`。
+- **`./protocol` 不再导出 relay 客户端**：`SignChannelClient`、`generateChannelId`、相关类型和
+  `deriveApiUrl` 只供 SDK 内部的 dual-channel 签名使用。
+- **pay()（direct 模式）**：创建出的 intent 必须与请求一致，包括价格、币种、网络、收款地址、金额和订单引用
+  （`merchant.orderId`），否则报 `PAYMENT_INTENT_INVALID`。prepare 锁定的结算项必须与所选项逐字段一致，
+  只比对 id 不再算数。金额换算与地址比较和 webhook 校验共用一份实现。
+- 附上 MIT LICENSE 全文（版权方 SoulPass AI）。
+
 ## 0.10.0 — 2026-12-01（webhook 必须绑定链与资产；弹窗窗口归属；删旧兼容）
 
 破坏性变更，不保留旧形态。
