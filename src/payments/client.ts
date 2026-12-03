@@ -120,6 +120,7 @@ export class SoulPassPayments {
         idempotencyKey: generateIdempotencyKey(() => this.idempotencySalt(), direct.reference),
       })
       assertPaymentIntent(created.paymentIntent)
+      assertIntentMatchesDirectInput(created.paymentIntent, direct)
       assertClientSecret(created.clientSecret)
       assertDisplayToken(created.displayToken)
       this.rememberDirectSecret(created.paymentIntent.id, {
@@ -326,7 +327,15 @@ export class SoulPassPayments {
               { paymentIntentId: intent.id },
             )
           }
-          if (prepared.paymentIntent.settlement?.id !== selected.option.id) {
+          // The option checked above, not merely its id: in direct mode it is
+          // the one bound to the merchant's request.
+          const locked = prepared.paymentIntent.settlement
+          if (locked?.id !== selected.option.id
+            || locked.network !== selected.option.network
+            || locked.assetAddress !== selected.option.assetAddress
+            || locked.recipient !== selected.option.recipient
+            || locked.amount.value !== selected.option.amount.value
+            || !sameMoney(locked.amount, selected.option.amount)) {
             throw new PaymentError(
               'PAYMENT_INTENT_INVALID',
               'Payment provider prepared a different settlement option.',
@@ -655,6 +664,48 @@ function assertSettlementOption(option: PaymentSettlementOption, paymentIntentId
   // version gate — a new fee model or settlement rail would make this SDK
   // reject intents the server legitimately issued. Those invariants belong to
   // the issuer and to the KAT vectors in the cross-language contract table.
+}
+
+/**
+ * Direct mode: the merchant's arguments are the one record of the order the
+ * server did not write. An intent naming another price, asset, network or
+ * recipient (a replayed older order, a server fault) is refused before the
+ * wallet renders it.
+ */
+function assertIntentMatchesDirectInput(
+  intent: PaymentIntent,
+  direct: ReturnType<typeof normalizeDirectPayment>,
+): void {
+  const fail = (what: string): never => {
+    throw new PaymentError('PAYMENT_INTENT_INVALID', `PaymentIntent ${what} does not match the payment request.`, {
+      paymentIntentId: intent.id,
+    })
+  }
+  const { presentment } = intent
+  if (presentment.currency !== direct.currency
+    || BigInt(presentment.value) !== scaleDecimal(direct.amount, presentment.decimals)) fail('price')
+  const asked = new Map(direct.settlementOptions.map((o) => [o.network, o.recipient]))
+  for (const option of intent.settlementOptions) {
+    const recipient = asked.get(option.network)
+    if (recipient === undefined) fail(`network ${option.network}`)
+    if (!sameAddress(option.recipient, recipient!)) fail(`recipient on ${option.network}`)
+    if (option.amount.value !== presentment.value || !sameMoney(option.amount, presentment)) {
+      fail(`amount on ${option.network}`)
+    }
+  }
+}
+
+/** `"10.50"` at 6 decimals → 10500000n; -1n when it carries more precision than `decimals`. */
+function scaleDecimal(amount: string, decimals: number): bigint {
+  const [whole, fraction = ''] = amount.split('.')
+  const digits = fraction.replace(/0+$/, '')
+  if (digits.length > decimals) return -1n
+  return BigInt(whole + digits.padEnd(decimals, '0'))
+}
+
+/** EVM addresses compare case-insensitively (the server may checksum them); base58 is case-sensitive. */
+function sameAddress(a: string, b: string): boolean {
+  return a.startsWith('0x') && b.startsWith('0x') ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 function sameMoney(left: PaymentAmount, right: PaymentAmount): boolean {

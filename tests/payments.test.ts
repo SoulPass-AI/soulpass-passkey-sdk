@@ -9,6 +9,7 @@ import { PaymentError, isPaymentError } from '../src/payments/errors'
 import { SoulPassError, isSoulPassError, isUserDeclined } from '../src/errors'
 import { HttpPaymentIntentProvider } from '../src/payments/http-provider'
 import type {
+  CreateDirectPaymentInput,
   EvmMachineAccountExecution,
   PaymentAccount,
   PaymentIntent,
@@ -126,6 +127,26 @@ function paymentIntent(overrides: Partial<PaymentIntent> = {}): PaymentIntent {
   }
 }
 
+/** What an honest server creates for `input`: its price at 6 decimals, one option per requested route. */
+function directIntent(input: CreateDirectPaymentInput): PaymentIntent {
+  const [whole, fraction = ''] = input.amount.split('.')
+  const money = (value: bigint) => ({ value: value.toString(), decimals: 6, currency: input.currency })
+  const gross = BigInt(whole + fraction.padEnd(6, '0'))
+  return paymentIntent({
+    presentment: money(gross),
+    settlementOptions: input.settlementOptions.map(({ network, recipient }) => {
+      const base = network === 'SOLANA' ? SOLANA_OPTION : { ...EVM_OPTION, id: `pmo_${network.toLowerCase()}`, network }
+      return {
+        ...base,
+        recipient,
+        amount: money(gross),
+        merchantReceives: money(gross - 10000n),
+        protocolFee: { ...base.protocolFee, amount: money(10000n) },
+      }
+    }),
+  })
+}
+
 function solanaPrepared(): PreparedPayment {
   return {
     paymentIntent: paymentIntent({ settlement: SOLANA_OPTION }),
@@ -169,6 +190,8 @@ function evmPrepared(): PreparedPayment {
 }
 
 function harness(options: {
+  /** Rewrites the intent an honest server would create. */
+  created?: (intent: PaymentIntent) => PaymentIntent
   accounts?: PaymentAccount[]
   prepare?: PaymentIntentProvider['prepare']
   complete?: PaymentIntentProvider['complete']
@@ -190,14 +213,20 @@ function harness(options: {
   const wallet: PaymentWallet = {
     beginPaymentAuthorization,
   }
+  let created: PaymentIntent | undefined
   const provider: PaymentIntentProvider = {
-    createDirect: vi.fn(async () => ({
-      paymentIntent: paymentIntent(),
-      clientSecret: CLIENT_SECRET,
-      displayToken: DISPLAY_TOKEN,
-    })),
+    createDirect: vi.fn(async (input: CreateDirectPaymentInput) => {
+      created = (options.created ?? ((i) => i))(directIntent(input))
+      return { paymentIntent: created, clientSecret: CLIENT_SECRET, displayToken: DISPLAY_TOKEN }
+    }),
     retrieve: vi.fn(options.retrieve ?? (async () => retrieved(paymentIntent()))),
-    prepare: vi.fn(options.prepare ?? (async () => solanaPrepared())),
+    // A direct intent's prepare locks the option that create made.
+    prepare: vi.fn(options.prepare ?? (async () => {
+      const prepared = solanaPrepared()
+      if (!created) return prepared
+      const settlement = created.settlementOptions.find((o) => o.id === prepared.paymentIntent.settlement?.id)
+      return { ...prepared, paymentIntent: { ...created, settlement } }
+    })),
     complete: vi.fn(options.complete ?? (async () => paymentIntent({
       status: 'succeeded',
       settlement: SOLANA_OPTION,
@@ -392,10 +421,10 @@ describe('SoulPassPayments', () => {
 
   it('rejects a create response without a display token before any wallet leg runs', async () => {
     const h = harness()
-    vi.mocked(h.provider.createDirect).mockResolvedValue({
-      paymentIntent: paymentIntent(),
+    vi.mocked(h.provider.createDirect).mockImplementation(async (input) => ({
+      paymentIntent: directIntent(input),
       clientSecret: CLIENT_SECRET,
-    } as never)
+    }) as never)
     // The wallet hard-fails a checkout without a token; failing here instead
     // turns a dead popup into a typed error at the merchant boundary.
     await expect(h.payments.pay({
@@ -407,6 +436,59 @@ describe('SoulPassPayments', () => {
     })
     expect(h.getPaymentAccounts).not.toHaveBeenCalled()
     expect(h.cancel).toHaveBeenCalled()
+  })
+
+  describe('a created intent must be the order pay() asked for', () => {
+    const input = {
+      amount: '10.50',
+      recipients: { solana: SOLANA_OPTION.recipient, evm: EVM_OPTION.recipient.toUpperCase().replace('0X', '0x') },
+      networks: ['SOLANA', 'BASE'],
+    }
+    const tamper: [string, (intent: PaymentIntent) => PaymentIntent][] = [
+      ['another price', (i) => ({ ...i, presentment: { ...i.presentment, value: '10990000' } })],
+      ['another currency', (i) => ({ ...i, presentment: { ...i.presentment, currency: 'USDT' } })],
+      ['another recipient', (i) => ({
+        ...i, settlementOptions: i.settlementOptions.map((o) => ({ ...o, recipient: EVM_PAYER })),
+      })],
+      ['a network not asked for', (i) => ({
+        ...i, settlementOptions: [...i.settlementOptions, { ...EVM_OPTION, id: 'pmo_eth', network: 'ETHEREUM', amount: i.presentment }],
+      })],
+      ['an option for another amount', (i) => ({
+        ...i, settlementOptions: i.settlementOptions.map((o) => ({ ...o, amount: { ...o.amount, value: '1' } })),
+      })],
+    ]
+
+    it('accepts the honest intent, EVM recipients compared case-insensitively', async () => {
+      const h = harness({
+        created: (i) => ({
+          ...i,
+          settlementOptions: i.settlementOptions.map((o) =>
+            (o.network === 'SOLANA' ? o : { ...o, recipient: o.recipient.toLowerCase() })),
+        }),
+      })
+      await expect(h.payments.pay(input)).resolves.toMatchObject({ intent: { status: 'succeeded' } })
+    })
+
+    it.each(tamper)('refuses %s before the wallet sees it', async (_name, change) => {
+      const h = harness({ created: change })
+      await expect(h.payments.pay(input)).rejects.toMatchObject({ code: 'PAYMENT_INTENT_INVALID' })
+      expect(h.getPaymentAccounts).not.toHaveBeenCalled()
+      expect(h.cancel).toHaveBeenCalled()
+    })
+
+    it('refuses a prepare that locks another recipient under the selected option id', async () => {
+      const h = harness({
+        prepare: async () => {
+          const prepared = solanaPrepared()
+          return { ...prepared, paymentIntent: { ...prepared.paymentIntent, settlement: { ...SOLANA_OPTION, recipient: EVM_PAYER } } }
+        },
+      })
+      await expect(h.payments.beginPayment(CLIENT_SECRET).confirm()).rejects.toMatchObject({
+        code: 'PAYMENT_INTENT_INVALID',
+        message: expect.stringContaining('different settlement option'),
+      })
+      expect(h.execute).not.toHaveBeenCalled()
+    })
   })
 
   it('rejects a retrieve response without a display token', async () => {
