@@ -221,6 +221,34 @@ describe('derToRawEcdsaSignature — rejects malformed inputs', () => {
     const der = new Uint8Array([0x30, 0x24, 0x02, 0x00, 0x02, 0x20, ...new Array(32).fill(1)])
     expect(() => derToRawEcdsaSignature(der)).toThrow(/r length/)
   })
+
+  it('rejects s ≥ n', () => {
+    const sDer = new Uint8Array([0x00, ...bigIntTo32Bytes(P256_N)])
+    expect(() => derToRawEcdsaSignature(encodeDer(new Uint8Array(32).fill(1), sDer))).toThrow(/out of range/)
+  })
+
+  it('rejects a 33-byte INTEGER whose lead byte is not 0x00 (≥ 2^256)', () => {
+    const big = new Uint8Array(33).fill(1)
+    expect(() => derToRawEcdsaSignature(encodeDer(big, new Uint8Array(32).fill(1)))).toThrow(/out of range/)
+    expect(() => derToRawEcdsaSignature(encodeDer(new Uint8Array(32).fill(1), big))).toThrow(/out of range/)
+  })
+
+  it('rejects missing s INTEGER tag', () => {
+    const der = new Uint8Array([0x30, 0x44, 0x02, 0x20, ...new Array(32).fill(1), 0x03, 0x20, ...new Array(32).fill(1)])
+    expect(() => derToRawEcdsaSignature(der)).toThrow(/s INTEGER/)
+  })
+
+  it('rejects sLen = 0', () => {
+    const der = new Uint8Array([0x30, 0x24, 0x02, 0x20, ...new Array(32).fill(1), 0x02, 0x00])
+    expect(() => derToRawEcdsaSignature(der)).toThrow(/s length/)
+  })
+
+  it('rejects trailing bytes after s', () => {
+    const r = new Uint8Array(32).fill(1)
+    const inner = [0x02, 0x20, ...r, 0x02, 0x20, ...r, 0x00]
+    const der = new Uint8Array([0x30, inner.length, ...inner])
+    expect(() => derToRawEcdsaSignature(der)).toThrow(/s length/)
+  })
 })
 
 describe('isOnP256Curve / bytesToBigIntBE', () => {
