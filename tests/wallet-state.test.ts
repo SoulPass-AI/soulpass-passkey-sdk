@@ -1,7 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
-import { Keypair } from '@solana/web3.js'
+import { Keypair, PublicKey as Key } from '@solana/web3.js'
 import type { AccountInfo, Connection, PublicKey } from '@solana/web3.js'
+import { MACHINE_WALLET_PROGRAM_ADDRESS } from '../src/protocol'
 import { SigScheme, predictNextExecuteNonce, walletAccountSize } from '../src/wallet-state'
+
+const PROGRAM = new Key(MACHINE_WALLET_PROGRAM_ADDRESS)
 
 /**
  * Stub Connection: only `getAccountInfo` is exercised, so we accept the
@@ -64,7 +67,7 @@ describe('predictNextExecuteNonce', () => {
   it('reads the live nonce as u64 little-endian from offset 36', async () => {
     const connection = makeConnection(async () => ({
       data: makeAccountBody(0x0102030405060708n),
-      owner: walletAddress,
+      owner: PROGRAM,
       executable: false,
       lamports: 0,
       rentEpoch: 0,
@@ -77,12 +80,23 @@ describe('predictNextExecuteNonce', () => {
     const max = (1n << 64n) - 1n
     const connection = makeConnection(async () => ({
       data: makeAccountBody(max),
-      owner: walletAddress,
+      owner: PROGRAM,
       executable: false,
       lamports: 0,
       rentEpoch: 0,
     }))
     expect(await predictNextExecuteNonce(connection, walletAddress)).toBe(max)
+  })
+
+  it('refuses a well-formed wallet layout that another program owns: only the program\'s own bytes say who the authorities are', async () => {
+    const connection = makeConnection(async () => ({
+      data: makeAccountBody(7n),
+      owner: Keypair.generate().publicKey,
+      executable: false,
+      lamports: 0,
+      rentEpoch: 0,
+    }))
+    await expect(predictNextExecuteNonce(connection, walletAddress)).rejects.toThrow(/not the MachineWallet program/)
   })
 
   it('throws when the account exists but is too short', async () => {
@@ -91,7 +105,7 @@ describe('predictNextExecuteNonce', () => {
     // degrade into the first.
     const connection = makeConnection(async () => ({
       data: makeAccountBody(0n).subarray(0, walletAccountSize(1) - 1),
-      owner: walletAddress,
+      owner: PROGRAM,
       executable: false,
       lamports: 0,
       rentEpoch: 0,

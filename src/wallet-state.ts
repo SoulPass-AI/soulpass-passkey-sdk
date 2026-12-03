@@ -13,6 +13,7 @@
  */
 
 import type { Connection } from '@solana/web3.js'
+import { MACHINE_WALLET_PROGRAM_ADDRESS } from './protocol'
 import type { StatePda, StatePdaKey } from './types'
 import { bytesEqual, isAllZero } from './wire-format/_bytes'
 import {
@@ -286,6 +287,11 @@ export function findAuthority(state: Pick<MachineWalletState, 'authorities'>, sl
  * Fetch + parse helper. Throws {@link WalletNotDeployedError} when the
  * account doesn't exist (recoverable — the popup lazy-creates on first sign)
  * and re-throws any parse failure verbatim (unrecoverable from this layer).
+ *
+ * The account must be owned by the MachineWallet program: only the program
+ * writes a wallet's bytes, so only then do they say who its authorities are.
+ * An address that is not a wallet PDA (it may come from restored, untrusted
+ * state) can hold the same layout under another program, written by anyone.
  */
 export async function getWalletState(
   connection: Connection,
@@ -297,6 +303,11 @@ export async function getWalletState(
   if (!account || !account.data || account.data.length === 0) {
     // A PublicKey is already a valid 32-byte key; only the brand is added.
     throw new WalletNotDeployedError(walletAddress.toBase58() as StatePda)
+  }
+  if (account.owner.toBase58() !== MACHINE_WALLET_PROGRAM_ADDRESS) {
+    throw new Error(
+      `getWalletState: ${walletAddress.toBase58()} is owned by ${account.owner.toBase58()}, not the MachineWallet program`,
+    )
   }
   return parseWalletState(new Uint8Array(account.data))
 }
@@ -334,7 +345,8 @@ export async function getWalletState(
  *
  * Throws
  * ------
- * Re-throws any {@link parseWalletState} failure (wrong tag, truncated body,
+ * Re-throws {@link getWalletState}'s refusal of an account another program
+ * owns, and any {@link parseWalletState} failure (wrong tag, truncated body,
  * unknown sig_scheme) verbatim — those are real format incompatibilities
  * distinct from the recoverable "not deployed yet" case.
  */

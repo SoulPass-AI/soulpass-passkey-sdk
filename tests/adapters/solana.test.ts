@@ -48,3 +48,29 @@ describe('SoulPassWalletAdapter.sendTransaction — dApp input', () => {
     expect([...new SoulPassWalletAdapter().supportedTransactionVersions]).toEqual(['legacy', 0, 1])
   })
 })
+
+describe('SoulPassWalletAdapter.restoreSession — the pair must belong together', () => {
+  it('restores a state PDA with its own main vault, and refuses any other address in its place', async () => {
+    const { Keypair } = await import('@solana/web3.js')
+    const { deriveVaultPda } = await import('../../src/wire-format/pda')
+    const account = Keypair.generate().publicKey
+    const vault = deriveVaultPda(account, 0).address.toBase58()
+    const state = { publicKey: vault, walletAddress: vault, accountAddress: account.toBase58(), session: null } as never
+
+    const adapter = new SoulPassWalletAdapter({ network: 'devnet' })
+    adapter.restoreSession(state)
+    expect(adapter.connected).toBe(true)
+    expect(adapter.publicKey?.toBase58()).toBe(vault)
+    expect(adapter.accountAddress?.toBase58()).toBe(account.toBase58())
+
+    for (const forged of [Keypair.generate().publicKey.toBase58(), deriveVaultPda(account, 1).address.toBase58()]) {
+      const tampered = new SoulPassWalletAdapter({ network: 'devnet' })
+      expect(() => tampered.restoreSession({ publicKey: forged, walletAddress: forged, accountAddress: account.toBase58(), session: null } as never))
+        .toThrow(/not the main vault of accountAddress/)
+      // Refused before anything changed: no half-restored wallet a later beginSign* would accept.
+      expect(tampered.connected).toBe(false)
+      expect(tampered.publicKey).toBeNull()
+      expect(tampered.accountAddress).toBeNull()
+    }
+  })
+})
