@@ -60,7 +60,8 @@
   },
   "files": [
     "dist",
-    "PAYMENTS.md"
+    "PAYMENTS.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsup",
@@ -70,7 +71,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/",
     "check:fixtures": "node scripts/check-fixtures.mjs",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+    "prepublishOnly": "! grep -q '<COPYRIGHT HOLDER>' LICENSE && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "@noble/curves": "1.9.7",
