@@ -9,6 +9,7 @@ import { p256 } from '@noble/curves/nist'
 import { sha256 } from '@noble/hashes/sha2'
 import { base64urlNoPad } from './encoding'
 import { derToRawEcdsaSignature } from './p256'
+import { bytesEqual, concatBytes } from './wire-format/_bytes'
 import { domainSeparate } from './wire-format/message-domain'
 import type { MachineWalletDeployment } from './wire-format/signed-message'
 import { SOULPASS_RP_ID, isAllowedWebAuthnOrigin } from './wire-format/webauthn'
@@ -75,18 +76,12 @@ export function verifySignedMessage(input: SignedMessageInput): boolean {
     || client.crossOrigin === true) return false
 
   if (authenticatorData.length < 37
-    || !RP_ID_HASH.every((b, i) => authenticatorData[i] === b)
+    || !bytesEqual(authenticatorData.subarray(0, 32), RP_ID_HASH)
     || (authenticatorData[32] & (FLAG_UP | FLAG_UV)) !== (FLAG_UP | FLAG_UV)) return false
 
-  let raw: Uint8Array
+  const signed = sha256(concatBytes([authenticatorData, sha256(clientDataJSON)]))
   try {
-    raw = derToRawEcdsaSignature(signature)
-  } catch {
-    return false
-  }
-  const signed = sha256(new Uint8Array([...authenticatorData, ...sha256(clientDataJSON)]))
-  try {
-    return p256.verify(raw, signed, publicKey, { prehash: false })
+    return p256.verify(derToRawEcdsaSignature(signature), signed, publicKey, { prehash: false })
   } catch {
     return false
   }
