@@ -65,7 +65,7 @@ export interface SignChannelResult {
  * `committed` (the app already locked it for broadcast — the transaction is on
  * its way and only its result is still to come), or the result itself.
  */
-export type SignChannelCancelAnswer = SignChannelResult | { status: 'committed' }
+type SignChannelCancelAnswer = SignChannelResult | { status: 'committed' }
 
 const TERMINAL_STATUSES = new Set(['completed', 'cancelled', 'error'])
 
@@ -124,9 +124,9 @@ export class SignChannelClient {
         body: JSON.stringify({ channelId }),
       })
       if (!res.ok) return null
-      const data = ((await res.json()) as { data?: SignChannelResult | { status: 'committed' } })?.data
+      const data = ((await res.json()) as { data?: SignChannelCancelAnswer })?.data
       if (data?.status === 'committed') return { status: 'committed' }
-      return data && TERMINAL_STATUSES.has(data.status) ? resultOf(data as SignChannelResult) : null
+      return data && TERMINAL_STATUSES.has(data.status) ? resultOf(data) : null
     } catch {
       return null
     }

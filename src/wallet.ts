@@ -700,9 +700,9 @@ export class SoulPassWallet {
     settle: (outcome: { result: { signature: string } } | { error: Error }) => void,
   ): () => void {
     const abort = new AbortController()
-    // putting → delivered → final, or putting → absent; `disposed` may come at any point.
-    let mailbox: 'putting' | 'delivered' | 'absent' | 'final' = 'putting'
-    let disposed = false
+    // The payload landed and the relay has not yet given its one settling answer:
+    // only then is there a mailbox for the deadline or the disposer to cancel.
+    let open = false
 
     // Poll only after the payload lands: starting both in the same tick
     // guarantees a first GET that races the POST creating the channel and can
@@ -717,22 +717,19 @@ export class SoulPassWallet {
         ...payload,
         productType: this.config.productType,
       })
-      if (!delivered) {
-        mailbox = 'absent'
-        return
-      }
-      mailbox = 'delivered'
-      if (disposed) {
+      if (!delivered) return
+      if (abort.signal.aborted) {
         void this.signChannel.cancel(channelId)
         return
       }
+      open = true
       let result
       try {
         result = await this.signChannel.pollResult(channelId, { signal: abort.signal })
       } catch {
         return // aborted — the popup leg won or the session was cancelled
       }
-      mailbox = 'final'
+      open = false
       settle(outcomeOf(result))
     })()
 
@@ -741,10 +738,11 @@ export class SoulPassWallet {
     // calling it a timeout would invite the dApp to retry it.
     let grace: ReturnType<typeof setTimeout> | undefined
     const deadline = setTimeout(async () => {
-      if (mailbox !== 'delivered') {
+      if (!open) {
         settle({ error: new SoulPassError('TIMEOUT', 'no signer responded') })
         return
       }
+      open = false // this cancel gets the relay's one answer; the disposer must not send another
       const answer = await this.signChannel.cancel(channelId)
       if (answer?.status === 'committed') {
         grace = setTimeout(() => settle({
@@ -752,18 +750,16 @@ export class SoulPassWallet {
         }), SIGN_CHANNEL_COMMITTED_GRACE_MS)
         return
       }
-      mailbox = 'final'
       settle(answer && answer.status !== 'cancelled'
         ? outcomeOf(answer)
         : { error: new SoulPassError('TIMEOUT', 'no signer responded') })
     }, SIGN_CHANNEL_TIMEOUT_MS)
 
     return () => {
-      disposed = true
       abort.abort()
       clearTimeout(deadline)
       clearTimeout(grace)
-      if (mailbox === 'delivered') void this.signChannel.cancel(channelId)
+      if (open) void this.signChannel.cancel(channelId)
     }
   }
 
