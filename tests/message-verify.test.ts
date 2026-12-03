@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { p256 } from '@noble/curves/nist'
-import { sha256 } from '@noble/hashes/sha256'
+import { sha256 } from '@noble/hashes/sha2'
 import { verifySignedMessage, domainSeparate, base64urlNoPad } from '../src/protocol-entry'
 
 const enc = new TextEncoder()
-const privateKey = p256.utils.randomPrivateKey()
+const privateKey = p256.utils.randomSecretKey()
 const publicKey = p256.getPublicKey(privateKey, true)
 const message = enc.encode('example.com wants you to sign in\nNonce: 8f1c2a')
 
@@ -46,7 +46,7 @@ describe('verifySignedMessage', () => {
     ['another rpId', assertion({ rpId: 'evil.example' })],
     ['no user verification', assertion({ flags: 0x01 })],
     ['no user presence', assertion({ flags: 0x04 })],
-    ['another key', assertion({ key: p256.utils.randomPrivateKey() })],
+    ['another key', assertion({ key: p256.utils.randomSecretKey() })],
     ['a malformed signature', { ...assertion(), signature: new Uint8Array([0x30, 0]) }],
     ['clientDataJSON that is not JSON', { ...assertion(), clientDataJSON: enc.encode('{') }],
     ['short authenticatorData', { ...assertion(), authenticatorData: new Uint8Array(36) }],

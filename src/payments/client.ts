@@ -1,4 +1,4 @@
-import { sha256 } from '@noble/hashes/sha256'
+import { sha256 } from '@noble/hashes/sha2'
 import { bytesToHex, randomBytes } from '@noble/hashes/utils'
 import { SoulPassError, isSoulPassError } from '../errors'
 import { PaymentError, isPaymentError } from './errors'

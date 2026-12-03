@@ -6,7 +6,7 @@
  */
 
 import { p256 } from '@noble/curves/nist'
-import { sha256 } from '@noble/hashes/sha256'
+import { sha256 } from '@noble/hashes/sha2'
 import { base64urlNoPad } from './encoding'
 import { derToRawEcdsaSignature } from './p256'
 import { domainSeparate } from './wire-format/message-domain'
