@@ -1,6 +1,7 @@
 import { sha256 } from '@noble/hashes/sha2'
 import { bytesToHex, randomBytes } from '@noble/hashes/utils'
 import { SoulPassError, isSoulPassError } from '../errors'
+import { decimalToAtomic, sameAddress } from './amount'
 import { PaymentError, isPaymentError } from './errors'
 import {
   PAYMENT_INTENT_PENDING_STATUSES,
@@ -334,8 +335,7 @@ export class SoulPassPayments {
             || locked.network !== selected.option.network
             || locked.assetAddress !== selected.option.assetAddress
             || locked.recipient !== selected.option.recipient
-            || locked.amount.value !== selected.option.amount.value
-            || !sameMoney(locked.amount, selected.option.amount)) {
+            || !sameAmount(locked.amount, selected.option.amount)) {
             throw new PaymentError(
               'PAYMENT_INTENT_INVALID',
               'Payment provider prepared a different settlement option.',
@@ -594,8 +594,7 @@ function assertPaymentIntent(intent: PaymentIntent): void {
   const ids = new Set<string>()
   for (const option of intent.settlementOptions) {
     assertSettlementOption(option, intent.id)
-    if (!sameMoney(intent.presentment, option.amount)
-      || intent.presentment.value !== option.amount.value) {
+    if (!sameAmount(intent.presentment, option.amount)) {
       throw new PaymentError(
         'PAYMENT_INTENT_INVALID',
         'Settlement option gross amount does not match the checkout price.',
@@ -678,41 +677,31 @@ function assertIntentMatchesDirectInput(
   direct: ReturnType<typeof normalizeDirectPayment>,
   orderId: string,
 ): void {
-  const fail = (what: string): never => {
+  function fail(what: string): never {
     throw new PaymentError('PAYMENT_INTENT_INVALID', `PaymentIntent ${what} does not match the payment request.`, {
       paymentIntentId: intent.id,
     })
   }
   if (intent.merchant.orderId !== orderId) fail('order reference')
   const { presentment } = intent
+  const price = decimalToAtomic(direct.amount, presentment.decimals)
   if (presentment.currency !== direct.currency
-    || BigInt(presentment.value) !== scaleDecimal(direct.amount, presentment.decimals)) fail('price')
+    || price === null || BigInt(presentment.value) !== BigInt(price)) fail('price')
   const asked = new Map(direct.settlementOptions.map((o) => [o.network, o.recipient]))
   for (const option of intent.settlementOptions) {
     const recipient = asked.get(option.network)
     if (recipient === undefined) fail(`network ${option.network}`)
-    if (!sameAddress(option.recipient, recipient!)) fail(`recipient on ${option.network}`)
-    if (option.amount.value !== presentment.value || !sameMoney(option.amount, presentment)) {
-      fail(`amount on ${option.network}`)
-    }
+    if (!sameAddress(option.recipient, recipient)) fail(`recipient on ${option.network}`)
+    if (!sameAmount(option.amount, presentment)) fail(`amount on ${option.network}`)
   }
-}
-
-/** `"10.50"` at 6 decimals → 10500000n; -1n when it carries more precision than `decimals`. */
-function scaleDecimal(amount: string, decimals: number): bigint {
-  const [whole, fraction = ''] = amount.split('.')
-  const digits = fraction.replace(/0+$/, '')
-  if (digits.length > decimals) return -1n
-  return BigInt(whole + digits.padEnd(decimals, '0'))
-}
-
-/** EVM addresses compare case-insensitively (the server may checksum them); base58 is case-sensitive. */
-function sameAddress(a: string, b: string): boolean {
-  return a.startsWith('0x') && b.startsWith('0x') ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 function sameMoney(left: PaymentAmount, right: PaymentAmount): boolean {
   return left.decimals === right.decimals && left.currency === right.currency
+}
+
+function sameAmount(left: PaymentAmount, right: PaymentAmount): boolean {
+  return left.value === right.value && sameMoney(left, right)
 }
 
 function assertPreparedPayment(prepared: PreparedPayment): void {
