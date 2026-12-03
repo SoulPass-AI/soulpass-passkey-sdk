@@ -59,13 +59,17 @@ function harness(config: ConstructorParameters<typeof SoulPassWallet>[0] = {}): 
 
 type FetchCall = { url: string; init?: RequestInit }
 
-function stubRelay(pollStatus: () => Record<string, unknown>) {
+function stubRelay(
+  pollStatus: () => Record<string, unknown>,
+  cancelAnswer: () => Record<string, unknown> = () => ({ status: 'cancelled' }),
+) {
   const calls: FetchCall[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init })
-      return jsonResponse(url.includes('result-poll') ? pollStatus() : {})
+      if (url.includes('result-poll')) return jsonResponse(pollStatus())
+      return jsonResponse(url.endsWith('/cancel') ? cancelAnswer() : {})
     }),
   )
   return calls
@@ -238,6 +242,43 @@ describe('dual-channel beginSignTransaction', () => {
       await vi.advanceTimersByTimeAsync(301_000)
       await expect(t.p).rejects.toMatchObject({ code: 'TIMEOUT' })
       expect(cancels(t.calls)).toHaveLength(1)
+    })
+
+    it('at the deadline, an app that already committed is waited for, not reported as a timeout', async () => {
+      const h = harness()
+      let poll: Record<string, unknown> = { status: 'committed' }
+      const calls = stubRelay(() => poll, () => ({ status: 'committed' }))
+      const session = h.wallet.beginSignTransaction()
+      h.emit({ type: 'READY' })
+      const p = session.send(new Uint8Array([1]))
+      p.catch(() => {})
+      await vi.advanceTimersByTimeAsync(301_000)
+      expect(cancels(calls)).toHaveLength(1)
+      poll = { status: 'completed', signature: APP_SIG }
+      await vi.advanceTimersByTimeAsync(2500)
+      await expect(p).resolves.toEqual({ signature: APP_SIG })
+    })
+
+    it('a committed app whose result never arrives ends as SIGN_FAILED, never TIMEOUT', async () => {
+      const h = harness()
+      stubRelay(() => ({ status: 'pending' }), () => ({ status: 'committed' }))
+      const session = h.wallet.beginSignTransaction()
+      h.emit({ type: 'READY' })
+      const p = session.send(new Uint8Array([1]))
+      p.catch(() => {})
+      await vi.advanceTimersByTimeAsync(301_000 + 300_000)
+      await expect(p).rejects.toMatchObject({ code: 'SIGN_FAILED' })
+    })
+
+    it('at the deadline, a result the cancel reveals is the outcome', async () => {
+      const h = harness()
+      stubRelay(() => ({ status: 'pending' }), () => ({ status: 'completed', signature: APP_SIG }))
+      const session = h.wallet.beginSignTransaction()
+      h.emit({ type: 'READY' })
+      const p = session.send(new Uint8Array([1]))
+      p.catch(() => {})
+      await vi.advanceTimersByTimeAsync(301_000)
+      await expect(p).resolves.toEqual({ signature: APP_SIG })
     })
 
     it('after the payload lands, when the flow ended while it was in flight', async () => {

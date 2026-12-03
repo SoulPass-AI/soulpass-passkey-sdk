@@ -40,9 +40,9 @@ describe('deriveApiUrl', () => {
 
 describe('SignChannelClient.cancel', () => {
   it('POSTs the channel id to the cancel endpoint and outlives the page', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({}))
+    const fetchMock = vi.fn(async () => jsonResponse({ status: 'cancelled' }))
     vi.stubGlobal('fetch', fetchMock)
-    await expect(new SignChannelClient('https://api.soulpass.ai/api').cancel('c'.repeat(22))).resolves.toBe(true)
+    await expect(new SignChannelClient('https://api.soulpass.ai/api').cancel('c'.repeat(22))).resolves.toEqual({ status: 'cancelled' })
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://api.soulpass.ai/api/user/v1/sign-channels/cancel')
     expect(init.method).toBe('POST')
@@ -52,7 +52,17 @@ describe('SignChannelClient.cancel', () => {
 
   it('never rejects', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline') }))
-    await expect(new SignChannelClient('https://api.soulpass.ai/api').cancel('c'.repeat(22))).resolves.toBe(false)
+    await expect(new SignChannelClient('https://api.soulpass.ai/api').cancel('c'.repeat(22))).resolves.toBeNull()
+  })
+
+  it.each([
+    [{ status: 'committed' }, { status: 'committed' }],
+    [{ status: 'completed', signature: 'sig' }, { status: 'completed', signature: 'sig' }],
+    [{ status: 'error', message: 'boom' }, { status: 'error', message: 'boom' }],
+    [{ status: 'pending' }, null],
+  ])('reports which side settled the mailbox: %j', async (data, expected) => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(data)))
+    await expect(new SignChannelClient('https://api.soulpass.ai/api').cancel('c'.repeat(22))).resolves.toEqual(expected)
   })
 })
 

@@ -3,7 +3,7 @@ import { PopupSession } from './popup-session'
 import { base64ToUint8Array, uint8ArrayToBase64 } from './encoding'
 import { SoulPassError, isSoulPassErrorCode } from './errors'
 import { resolveWalletEndpoints } from './matrix-http'
-import { SignChannelClient, generateChannelId, SIGN_CHANNEL_PARAM } from './sign-channel'
+import { SignChannelClient, generateChannelId, SIGN_CHANNEL_PARAM, type SignChannelResult } from './sign-channel'
 import type {
   SoulPassWalletConfig,
   PopupConnectSuccessMessage,
@@ -50,6 +50,14 @@ type PendingReply<T> = {
  * expired.
  */
 const SIGN_CHANNEL_TIMEOUT_MS = 300_000
+
+/**
+ * How long a flow keeps waiting after the deadline found the app had already
+ * committed (locked the mailbox for broadcast): the relay keeps a committed
+ * mailbox's result slot for another 300s. Past it the outcome is unknown and
+ * the flow says so instead of calling it a timeout.
+ */
+const SIGN_CHANNEL_COMMITTED_GRACE_MS = 300_000
 
 /** Lift a popup ERROR payload into the typed contract. A code outside the
  * inventory (a newer popup build) becomes UNKNOWN rather than leaking an
@@ -718,28 +726,36 @@ export class SoulPassWallet {
         return // aborted — the popup leg won or the session was cancelled
       }
       mailbox = 'final'
-      if (result.status === 'completed') {
-        settle(isBase58Signature(result.signature)
-          ? { result: { signature: result.signature } }
-          : { error: new SoulPassError('PROTOCOL_ERROR', 'relay answered completed without a valid transaction signature') })
-      } else if (result.status === 'cancelled') {
-        settle({ error: new SoulPassError('USER_REJECTED', 'cancelled in app') })
-      } else {
-        settle({
-          error: new SoulPassError('SIGN_FAILED', result.message ?? 'app signer failed'),
-        })
-      }
+      settle(outcomeOf(result))
     })()
 
-    const deadline = setTimeout(
-      () => settle({ error: new SoulPassError('TIMEOUT', 'no signer responded') }),
-      SIGN_CHANNEL_TIMEOUT_MS,
-    )
+    // At the deadline, ask the relay to close the mailbox rather than just
+    // walking away: if the app committed first, the transaction is landing and
+    // calling it a timeout would invite the dApp to retry it.
+    let grace: ReturnType<typeof setTimeout> | undefined
+    const deadline = setTimeout(async () => {
+      if (mailbox !== 'delivered') {
+        settle({ error: new SoulPassError('TIMEOUT', 'no signer responded') })
+        return
+      }
+      const answer = await this.signChannel.cancel(channelId)
+      if (answer?.status === 'committed') {
+        grace = setTimeout(() => settle({
+          error: new SoulPassError('SIGN_FAILED', 'the app submitted this transaction but its result never arrived — check the chain before retrying'),
+        }), SIGN_CHANNEL_COMMITTED_GRACE_MS)
+        return
+      }
+      mailbox = 'final'
+      settle(answer && answer.status !== 'cancelled'
+        ? outcomeOf(answer)
+        : { error: new SoulPassError('TIMEOUT', 'no signer responded') })
+    }, SIGN_CHANNEL_TIMEOUT_MS)
 
     return () => {
       disposed = true
       abort.abort()
       clearTimeout(deadline)
+      clearTimeout(grace)
       if (mailbox === 'delivered') void this.signChannel.cancel(channelId)
     }
   }
@@ -750,6 +766,17 @@ export class SoulPassWallet {
 }
 
 // --- Helpers ---
+
+/** The relay's terminal answer as the flow's outcome. */
+function outcomeOf(result: SignChannelResult): { result: { signature: string } } | { error: Error } {
+  if (result.status === 'completed') {
+    return isBase58Signature(result.signature)
+      ? { result: { signature: result.signature } }
+      : { error: new SoulPassError('PROTOCOL_ERROR', 'relay answered completed without a valid transaction signature') }
+  }
+  if (result.status === 'cancelled') return { error: new SoulPassError('USER_REJECTED', 'cancelled in app') }
+  return { error: new SoulPassError('SIGN_FAILED', result.message ?? 'app signer failed') }
+}
 
 function stampExpiry(session: SoulPassSession): SoulPassSession {
   const { expiresIn } = session

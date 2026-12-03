@@ -60,7 +60,21 @@ export interface SignChannelResult {
   message?: string
 }
 
+/**
+ * What `cancel` learns: `cancelled` (the mailbox is closed, nothing will land),
+ * `committed` (the app already locked it for broadcast — the transaction is on
+ * its way and only its result is still to come), or the result itself.
+ */
+export type SignChannelCancelAnswer = SignChannelResult | { status: 'committed' }
+
 const TERMINAL_STATUSES = new Set(['completed', 'cancelled', 'error'])
+
+function resultOf(data: SignChannelResult): SignChannelResult {
+  const result: SignChannelResult = { status: data.status }
+  if (data.signature) result.signature = data.signature
+  if (data.message) result.message = data.message
+  return result
+}
 
 export class SignChannelClient {
   constructor(private readonly apiUrl: string) {}
@@ -90,13 +104,15 @@ export class SignChannelClient {
   }
 
   /**
-   * Close the mailbox: the relay records `cancelled` as its terminal result
-   * unless one is already there, after which no app can claim it and no
-   * claimant can post another result. Anonymous like `putPayload` (the
-   * channelId is the capability). Never rejects: the flow has already ended
-   * locally. `keepalive` lets it outlive a page that is navigating away.
+   * Close the mailbox. The relay settles each mailbox once: `cancelled` and the
+   * app's `commit` (taken right before it broadcasts) race for the same slot,
+   * first writer wins. So the answer says which side won — `cancelled` means
+   * nothing will land; `committed` or a result means the app got there first
+   * and the transaction will (or did) land. Anonymous like `putPayload` (the
+   * channelId is the capability). Never rejects; `null` when the relay could
+   * not be asked. `keepalive` lets it outlive a page that is navigating away.
    */
-  async cancel(channelId: string): Promise<boolean> {
+  async cancel(channelId: string): Promise<SignChannelCancelAnswer | null> {
     try {
       const res = await fetch(`${this.apiUrl}${SIGN_CHANNEL_PATH}/cancel`, {
         method: 'POST',
@@ -107,9 +123,12 @@ export class SignChannelClient {
         },
         body: JSON.stringify({ channelId }),
       })
-      return res.ok
+      if (!res.ok) return null
+      const data = ((await res.json()) as { data?: SignChannelResult | { status: 'committed' } })?.data
+      if (data?.status === 'committed') return { status: 'committed' }
+      return data && TERMINAL_STATUSES.has(data.status) ? resultOf(data as SignChannelResult) : null
     } catch {
-      return false
+      return null
     }
   }
 
@@ -145,12 +164,7 @@ export class SignChannelClient {
         // treating a transient refusal as a terminal answer.
         const body = (await res.json()) as { data?: SignChannelResult }
         const data = body?.data
-        if (data && TERMINAL_STATUSES.has(data.status)) {
-          const result: SignChannelResult = { status: data.status }
-          if (data.signature) result.signature = data.signature
-          if (data.message) result.message = data.message
-          return result
-        }
+        if (data && TERMINAL_STATUSES.has(data.status)) return resultOf(data)
       } catch {
         // Transient relay/network error — keep polling until abort.
       }
