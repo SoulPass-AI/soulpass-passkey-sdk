@@ -230,11 +230,6 @@ export { MESSAGE_DOMAIN, domainSeparate } from './wire-format/message-domain'
 export { verifySignedMessage } from './message-verify'
 export type { SignedMessageInput } from './message-verify'
 
-// ── Sign-channel relay (dual-channel sign: popup + app takeover) ─────────
-export { generateChannelId, SignChannelClient } from './sign-channel'
-export type { SignChannelPayloadInput, SignChannelResult } from './sign-channel'
-export { deriveApiUrl } from './matrix-http'
-
 // ── Encoding utilities ───────────────────────────────────────────────────
 export { base64urlNoPad } from './encoding'
 
