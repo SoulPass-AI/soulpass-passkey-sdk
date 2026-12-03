@@ -20,8 +20,8 @@ const B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
 /**
  * Exported so callers outside this module (e.g. EVM owner proof-of-possession
  * code, whose pubkey wire format is raw big-endian x‖y rather than
- * SEC1-compressed) can feed
- * {@link isOnP256Curve} without re-deriving this conversion.
+ * SEC1-compressed) can feed {@link isOnP256Curve} without re-deriving this
+ * conversion.
  */
 export function bytesToBigIntBE(bytes: Uint8Array): bigint {
   let value = 0n;
