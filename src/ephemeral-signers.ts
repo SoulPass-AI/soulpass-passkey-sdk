@@ -38,6 +38,7 @@
 
 import { PublicKey } from '@solana/web3.js'
 import { u64LE } from './wire-format/_bytes'
+import { findProgramAddress } from './wire-format/program-address'
 import { MAX_EPHEMERAL_SIGNERS } from './wire-format/constants'
 import type { StatePdaKey } from './types'
 
@@ -108,11 +109,11 @@ export function deriveEphemeralSigners(
   const result: EphemeralSigner[] = []
   for (let i = 0; i < count; i++) {
     const indexBytes = new Uint8Array([i])
-    const [pubkey, bump] = PublicKey.findProgramAddressSync(
+    const { address, bump } = findProgramAddress(
       [EPHEMERAL_SIGNER_SEED_PREFIX, walletKeyBytes, nonceBytes, indexBytes],
-      programId,
+      programId.toBytes(),
     )
-    result.push({ pubkey, bump, index: i })
+    result.push({ pubkey: new PublicKey(address), bump, index: i })
   }
   return result
 }

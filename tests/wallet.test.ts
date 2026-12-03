@@ -621,8 +621,10 @@ describe('SoulPassWallet', () => {
   describe('restoreSession trust boundary', () => {
     const base = { publicKey: TEST_VAULT, walletAddress: TEST_VAULT, accountAddress: TEST_STATE }
 
-    it('rejects malformed base58, a publicKey mismatch, and vault === state', () => {
+    it('rejects malformed base58, a publicKey mismatch, and a vault that is not the state PDA\'s main vault', () => {
       const w = new SoulPassWallet()
+      const forged = { ...base, publicKey: TEST_STATE, walletAddress: TEST_STATE, accountAddress: TEST_VAULT, session: null } as any
+      expect(() => w.restoreSession(forged)).toThrow(/not the main vault of accountAddress/)
       expect(() => w.restoreSession({ ...base, walletAddress: 'not-base58!', session: null } as any)).toThrow()
       expect(() => w.restoreSession({ ...base, accountAddress: 'abc', session: null } as any)).toThrow(RangeError)
       expect(() => w.restoreSession({ ...base, publicKey: TEST_STATE, session: null } as any)).toThrow(TypeError)

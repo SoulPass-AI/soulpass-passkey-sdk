@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { SoulPassProvider, useSoulPass, type SoulPassContextValue } from '../src/react'
 import { SoulPassWallet } from '../src/wallet'
+import { TEST_STATE as STATE, TEST_VAULT as VAULT } from './helpers'
 
 // The provider's contract: one wallet instance, session persisted to
 // sessionStorage, silently restored on reload, cleared on disconnect —
@@ -12,9 +13,6 @@ import { SoulPassWallet } from '../src/wallet'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-// Real 32-byte keys: restoreSession validates base58 at the trust boundary.
-const VAULT = '3BZpunigX3YomxFsjHegwLcng2s9EjGgWkJAZCqMJWcQ'
-const STATE = 'Hsj6NHEKypj4ReQyAhkTFpJhJFcLNJwhqV3fpPg32e8f'
 const LATER = () => Date.now() + 60_000
 const KEY = 'soulpass:connection:default'
 

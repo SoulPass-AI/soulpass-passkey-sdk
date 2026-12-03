@@ -13,8 +13,9 @@
 import { PublicKey } from '@solana/web3.js';
 import { keccak_256 } from '@noble/hashes/sha3';
 import { MACHINE_WALLET_PROGRAM_ADDRESS } from '../protocol';
-import { requireLength, u16LE } from './_bytes';
-import { AUTHORITY_PUBKEY_SIZE, SESSION_SEED, VAULT_SEED, WALLET_SEED } from './constants';
+import { requireLength } from './_bytes';
+import { AUTHORITY_PUBKEY_SIZE, SESSION_SEED, WALLET_SEED } from './constants';
+import { deriveVaultAddress, findProgramAddress } from './program-address';
 import type { StatePdaKey, VaultPdaKey } from '../types';
 
 /** A derived PDA; `K` is the brand the derivation itself proves. */
@@ -25,7 +26,6 @@ export interface ProgramAddress<K extends PublicKey = PublicKey> {
 
 const encoder = new TextEncoder();
 const WALLET_SEED_BYTES = encoder.encode(WALLET_SEED);
-const VAULT_SEED_BYTES = encoder.encode(VAULT_SEED);
 const SESSION_SEED_BYTES = encoder.encode(SESSION_SEED);
 /** The deployed program id, as a `PublicKey`. */
 export const MACHINE_WALLET_PROGRAM_ID = new PublicKey(MACHINE_WALLET_PROGRAM_ADDRESS);
@@ -39,11 +39,11 @@ export function deriveWalletPda(
   authority33: Uint8Array,
   programId: PublicKey = MACHINE_WALLET_PROGRAM_ID,
 ): ProgramAddress<StatePdaKey> {
-  const [address, bump] = PublicKey.findProgramAddressSync(
+  const { address, bump } = findProgramAddress(
     [WALLET_SEED_BYTES, keccak_256(requireLength(authority33, AUTHORITY_PUBKEY_SIZE, 'deriveWalletPda: authority'))],
-    programId,
+    programId.toBytes(),
   );
-  return { address: address as StatePdaKey, bump };
+  return { address: new PublicKey(address) as StatePdaKey, bump };
 }
 
 /**
@@ -57,11 +57,8 @@ export function deriveVaultPda(
   vaultIndex: number,
   programId: PublicKey = MACHINE_WALLET_PROGRAM_ID,
 ): ProgramAddress<VaultPdaKey> {
-  const [address, bump] = PublicKey.findProgramAddressSync(
-    [VAULT_SEED_BYTES, wallet.toBytes(), u16LE(vaultIndex, 'deriveVaultPda: vaultIndex')],
-    programId,
-  );
-  return { address: address as VaultPdaKey, bump };
+  const { address, bump } = deriveVaultAddress(wallet.toBytes(), vaultIndex, programId.toBytes());
+  return { address: new PublicKey(address) as VaultPdaKey, bump };
 }
 
 /** Session PDA for a wallet PDA and a 32-byte session authority (ed25519 pubkey). */
@@ -70,9 +67,9 @@ export function deriveSessionPda(
   sessionAuthority: Uint8Array,
   programId: PublicKey = MACHINE_WALLET_PROGRAM_ID,
 ): ProgramAddress {
-  const [address, bump] = PublicKey.findProgramAddressSync(
+  const { address, bump } = findProgramAddress(
     [SESSION_SEED_BYTES, wallet.toBytes(), requireLength(sessionAuthority, 32, 'deriveSessionPda: session authority')],
-    programId,
+    programId.toBytes(),
   );
-  return { address, bump };
+  return { address: new PublicKey(address), bump };
 }

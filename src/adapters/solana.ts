@@ -23,9 +23,7 @@ import type {
   StatePda,
   StatePdaKey,
 } from '../types'
-import { asStatePdaKey, validateStatePda, validateVaultPda } from '../types'
-import { MAIN_VAULT_INDEX } from '../wire-format/constants'
-import { deriveVaultPda } from '../wire-format/pda'
+import { asStatePdaKey } from '../types'
 
 // --- Trust-boundary validators ---
 //
@@ -168,16 +166,10 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
    *
    * Trust boundary: `state` may come from sessionStorage (XSS-tamperable)
    * or dApp user input. The core `SoulPassWallet.restoreSession` validates
-   * it (canonical base58, publicKey === walletAddress, vault ≠ state PDA,
-   * unexpired session) and throws before anything reaches a popup; the same
-   * `validateVaultPda` / `validateStatePda` are exported so dApps can
-   * validate at their own persistence boundary too.
-   *
-   * This layer can derive PDAs, so it also proves the pair belongs together:
-   * `walletAddress` must be the main vault of `accountAddress`. Without it a
-   * rewritten `walletAddress` restores as any address at all, and the dApp
-   * shows it as the user's receiving address. Throws `TypeError` before any
-   * state changes.
+   * it (canonical base58, publicKey === walletAddress, walletAddress is the
+   * main vault of accountAddress, unexpired session) and throws before any
+   * state changes; the same `validateVaultPda` / `validateStatePda` are
+   * exported so dApps can validate at their own persistence boundary too.
    */
   restoreSession(state: {
     publicKey: VaultPda
@@ -185,14 +177,9 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
     accountAddress: StatePda
     session: SoulPassSession | null
   }): void {
-    const vaultKey = new PublicKey(validateVaultPda(state.walletAddress))
-    const acctKey = new PublicKey(validateStatePda(state.accountAddress))
-    if (!deriveVaultPda(acctKey, MAIN_VAULT_INDEX).address.equals(vaultKey)) {
-      throw new TypeError('restoreSession: walletAddress is not the main vault of accountAddress')
-    }
     this.wallet.restoreSession(state)
-    this._publicKey = vaultKey
-    this._accountAddress = asStatePdaKey(acctKey)
+    this._publicKey = new PublicKey(state.walletAddress)
+    this._accountAddress = asStatePdaKey(new PublicKey(state.accountAddress))
   }
 
   /**

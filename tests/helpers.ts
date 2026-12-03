@@ -33,7 +33,8 @@ export function setupPopupSpies(w: SoulPassWallet, isOpen?: () => boolean) {
   return { openSpy, sendSpy, getOnMessage: () => onMessage }
 }
 
-export const TEST_VAULT = '3BZpunigX3YomxFsjHegwLcng2s9EjGgWkJAZCqMJWcQ'
+/** TEST_VAULT is TEST_STATE's main vault: restoreSession refuses any other pairing. */
+export const TEST_VAULT = '6YTsb2qvAYNd41o5WiiVz9PAnymMUM4aHSRBGjjfaUcd'
 export const TEST_STATE = 'Hsj6NHEKypj4ReQyAhkTFpJhJFcLNJwhqV3fpPg32e8f'
 
 /** A wallet primed past connect() — beginSign* passes assertConnected. */

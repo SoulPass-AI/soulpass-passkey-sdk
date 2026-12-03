@@ -21,8 +21,10 @@ import type {
   StatePda,
 } from './types'
 import { validateStatePda, validateVaultPda } from './types'
-import { isBase58Signature } from './wire-format/base58'
+import { bytesEqual } from './wire-format/_bytes'
+import { base58ToPubkeyBytes, isBase58Signature } from './wire-format/base58'
 import { MAIN_VAULT_INDEX } from './wire-format/constants'
+import { deriveVaultAddress } from './wire-format/program-address'
 import type {
   PaymentAccount,
   PaymentAuthorizationSession,
@@ -477,10 +479,10 @@ export class SoulPassWallet {
    * Persisted state is untrusted input (anything with script access to the
    * page can rewrite sessionStorage), so it is validated before it can reach
    * a popup: both addresses must be canonical 32-byte base58, `publicKey`
-   * must equal `walletAddress`, and the vault PDA must differ from the state
-   * PDA — throws `TypeError`/`RangeError` otherwise. The session is restored
-   * only while its absolute `expiresAt` is in the future; an expired or
-   * undatable session is dropped (addresses still restore) and
+   * must equal `walletAddress`, and `walletAddress` must be the main vault of
+   * `accountAddress` — throws `TypeError`/`RangeError` otherwise. The session
+   * is restored only while its absolute `expiresAt` is in the future; an
+   * expired or undatable session is dropped (addresses still restore) and
    * {@link session} reads `null` — re-run `connect()` for a fresh token.
    */
   restoreSession(state: {
@@ -497,8 +499,9 @@ export class SoulPassWallet {
     if (state.publicKey !== walletAddress) {
       throw new TypeError('restoreSession: publicKey must equal walletAddress (both carry the vault PDA)')
     }
-    if ((walletAddress as string) === (accountAddress as string)) {
-      throw new TypeError('restoreSession: walletAddress (vault PDA) and accountAddress (state PDA) must differ')
+    const mainVault = deriveVaultAddress(base58ToPubkeyBytes(accountAddress), MAIN_VAULT_INDEX).address
+    if (!bytesEqual(base58ToPubkeyBytes(walletAddress), mainVault)) {
+      throw new TypeError('restoreSession: walletAddress is not the main vault of accountAddress')
     }
     this._connected = true
     this._walletAddress = walletAddress
