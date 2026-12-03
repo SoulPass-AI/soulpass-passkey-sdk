@@ -269,6 +269,35 @@ One intentional difference: `adapter.signTransaction()` **throws**. SoulPass
 signs and submits in a single WebAuthn-bound step, so there is no "signed but
 unsent" transaction to hand back — use `adapter.sendTransaction(tx, connection)`.
 
+## Verifying a signed message
+
+`signMessage(bytes)` returns a bare WebAuthn assertion (`signature`,
+`authenticatorData`, `clientDataJSON`). Verify it on your server, never in the
+page that asked for it:
+
+```ts
+import { getWalletState, verifySignedMessage, SigScheme } from '@soulpass/passkey-sdk/protocol'
+
+const state = await getWalletState(connection, accountAddress)
+const ok = state.authorities
+  .filter((a) => a.sigScheme === SigScheme.Webauthn)
+  .some((a) => verifySignedMessage({ message, ...signed, publicKey: a.pubkey }))
+```
+
+It recomputes the challenge (`SHA-256(domainSeparate(message))`), requires
+`type: "webauthn.get"`, a wallet `origin` (`https://soulpass.ai`; pass
+`deployment: 'devnet'` to also accept the test wallet), no `crossOrigin`, the
+`soulpass.ai` rpIdHash, user presence and verification, and a valid P-256
+signature. The key must be an authority of the wallet you expect: a valid
+signature under any other key says nothing about that wallet. A wallet not yet
+on chain has no authority list to read (`WalletNotDeployedError`).
+
+**The signature does not name the site that requested it.** The signed bytes
+are the message alone, so a signature one site obtained verifies just as well
+when replayed to another. Every message you ask users to sign must therefore
+contain your domain and a single-use nonce you issued, and your verifier must
+check both (for example `example.com wants you to sign in\nNonce: <nonce>`).
+
 ## The two addresses (you usually need one)
 
 | | What it is | When you need it |
