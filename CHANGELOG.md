@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0 — 2026-12-03（optimizeV1Transaction 可加固定 CU 余量）
+
+- **`optimizeV1Transaction` 的 options 新增 `computeUnitHeadroom`**（`resourcesFromSimulation` 第三个参数）：
+  `computeUnitLimit = min(1.4M, ceil(实测 × 1.1) + headroom)`，默认 0，行为不变。
+  给 CU 在两次模拟之间波动超过 10% 的程序用：Jupiter Lend 需要计提兑换价时多走约 10–12k CU，
+  客户端模拟和 sponsor 模拟可能落在不同分支。余量的值由调用方定义（与 Swift SDK c1b9f1d1 同一规则）。
+
 ## 0.11.0 — 2026-12-03（signMessage 绑定请求来源；restore 校验 vault 归属；relay 截止时先问结算方）
 
 破坏性变更，不保留旧形态。
