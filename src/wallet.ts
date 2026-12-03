@@ -439,6 +439,13 @@ export class SoulPassWallet {
     return signature
   }
 
+  /**
+   * A WebAuthn assertion over `message` bound to this page's origin
+   * (`window.location.origin`): the wallet signs
+   * `SHA-256(domainSeparate(origin, message))` with the origin the browser
+   * reported, so the result verifies only for this origin
+   * (`verifySignedMessage({ origin, ... })`).
+   */
   async signMessage(message: Uint8Array): Promise<{
     signature: Uint8Array
     authenticatorData: Uint8Array

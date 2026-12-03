@@ -16,6 +16,14 @@ import { SOULPASS_RP_ID, isAllowedWebAuthnOrigin } from './wire-format/webauthn'
 export interface SignedMessageInput {
   /** The exact bytes passed to `signMessage`. */
   message: Uint8Array
+  /**
+   * Your own origin: the serialized origin of the page that called
+   * `signMessage` (its `window.location.origin`, e.g. `https://app.example`),
+   * not your API server's if they differ. The wallet signs the opener origin
+   * the browser reported to it, so a signature made for any other site does
+   * not verify here. Throws `TypeError` if it is not a serialized origin.
+   */
+  origin: string
   /** `signMessage` result fields, as returned. */
   signature: Uint8Array
   authenticatorData: Uint8Array
@@ -37,17 +45,22 @@ const RP_ID_HASH = sha256(new TextEncoder().encode(SOULPASS_RP_ID))
 
 /**
  * Whether `signature` is a user-verified SoulPass passkey assertion over
- * `message` by `publicKey`: challenge = base64url(SHA-256(domainSeparate(message))),
+ * `message`, requested by `origin`, by `publicKey`:
+ * challenge = base64url(SHA-256(domainSeparate(origin, message))),
  * `type` = `webauthn.get`, `origin` on the deployment's wallet allowlist and not
  * cross-origin, rpIdHash = SHA-256(`soulpass.ai`), UP and UV set, and the ECDSA
  * signature valid over `authenticatorData ‖ SHA-256(clientDataJSON)`.
  *
- * It does not say which site asked for the signature: the signed bytes are the
- * message alone, so the message itself must name your domain and carry a
- * fresh nonce you issued (see README "Verifying a signed message").
+ * `true` proves that `origin` asked and the key's holder approved; it does not
+ * prove freshness or which wallet. You still check that the message carries a
+ * single-use nonce you issued (a signature replays to the same origin) and that
+ * `publicKey` is an authority of the wallet you expect (see README
+ * "Verifying a signed message").
  */
 export function verifySignedMessage(input: SignedMessageInput): boolean {
-  const { message, signature, authenticatorData, clientDataJSON, publicKey } = input
+  const { message, origin, signature, authenticatorData, clientDataJSON, publicKey } = input
+  // Before parsing anything: a malformed `origin` is the caller's bug and throws.
+  const challenge = base64urlNoPad(sha256(domainSeparate(origin, message)))
   let client: { type?: unknown; challenge?: unknown; origin?: unknown; crossOrigin?: unknown }
   try {
     client = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(clientDataJSON))
@@ -56,7 +69,7 @@ export function verifySignedMessage(input: SignedMessageInput): boolean {
   }
   if (client === null || typeof client !== 'object'
     || client.type !== 'webauthn.get'
-    || client.challenge !== base64urlNoPad(sha256(domainSeparate(message)))
+    || client.challenge !== challenge
     || typeof client.origin !== 'string'
     || !isAllowedWebAuthnOrigin(client.origin, input.deployment ?? 'mainnet')
     || client.crossOrigin === true) return false

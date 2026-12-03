@@ -1,131 +1,123 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { sha256 } from '@noble/hashes/sha2';
 
+import { base64urlNoPad } from '../../src/encoding';
 import {
   MESSAGE_DOMAIN,
   domainSeparate,
 } from '../../src/wire-format/message-domain';
 import { u32LE } from '../../src/wire-format/_bytes';
 
+const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
+const enc = new TextEncoder();
+
+// ============================================================================
+// Shared vectors — the web wallet popup pins the same file byte for byte
+// ============================================================================
+
+const VECTORS = resolve(import.meta.dirname, '../fixtures/message-domain-vectors.json');
+const file = JSON.parse(readFileSync(VECTORS, 'utf8')) as {
+  vectors: {
+    name: string;
+    origin: string;
+    messageHex: string;
+    preimageHex: string;
+    challengeHex: string;
+    challengeBase64url: string;
+  }[];
+};
+
+describe('message-domain-vectors.json', () => {
+  it('sha256 is pinned (soulpass-ai fixtures/message-domain-vectors.json is a byte copy)', () => {
+    expect(createHash('sha256').update(readFileSync(VECTORS)).digest('hex')).toBe(
+      '9a45a5ef08252b1f5a60a2634a623f8947f53f66afc29e2291cc48d8dba8b2c0',
+    );
+  });
+
+  it.each(file.vectors)('$name', (v) => {
+    const preimage = domainSeparate(v.origin, Buffer.from(v.messageHex, 'hex'));
+    expect(hex(preimage)).toBe(v.preimageHex);
+    expect(hex(sha256(preimage))).toBe(v.challengeHex);
+    expect(base64urlNoPad(sha256(preimage))).toBe(v.challengeBase64url);
+  });
+
+  it('the same message under two origins has two challenges', () => {
+    const [a, b] = file.vectors;
+    expect(a.messageHex).toBe(b.messageHex);
+    expect(a.origin).not.toBe(b.origin);
+    expect(a.challengeHex).not.toBe(b.challengeHex);
+  });
+});
+
 // ============================================================================
 // MESSAGE_DOMAIN — bit-level constant, any drift breaks every dApp verifier
 // ============================================================================
 
 describe('MESSAGE_DOMAIN', () => {
-  it('is byte-for-byte identical to the hardcoded ASCII preimage', () => {
-    // Hardcoded expected bytes — this test intentionally duplicates the
-    // constant verbatim so that any "cleanup" of message-domain.ts that
-    // accidentally shifts a byte gets caught here.
-    const expected = Uint8Array.of(
-      0x19, // \x19
-      0x53, // S
-      0x6f, // o
-      0x75, // u
-      0x6c, // l
-      0x50, // P
-      0x61, // a
-      0x73, // s
-      0x73, // s
-      0x20, // (space)
-      0x53, // S
-      0x69, // i
-      0x67, // g
-      0x6e, // n
-      0x65, // e
-      0x64, // d
-      0x20, // (space)
-      0x4d, // M
-      0x65, // e
-      0x73, // s
-      0x73, // s
-      0x61, // a
-      0x67, // g
-      0x65, // e
-      0x3a, // :
-      0x0a, // \n
+  it('is the versioned EIP-191-style namespace, byte for byte', () => {
+    expect(hex(MESSAGE_DOMAIN)).toBe(
+      // \x19 S o u l P a s s ␠ S i g n e d ␠ M e s s a g e ␠ v 2 : \n
+      '19536f756c50617373205369676e6564204d6573736167652076323a0a',
     );
-    expect(Array.from(MESSAGE_DOMAIN)).toEqual(Array.from(expected));
   });
 });
 
 // ============================================================================
-// domainSeparate — length-prefixed preimage, collision-resistant
+// domainSeparate — origin-bound, length-prefixed preimage
 // ============================================================================
 
 describe('domainSeparate', () => {
-  it('produces total length = 26 + 4 + message.length', () => {
-    const msg = new TextEncoder().encode('hello');
-    const out = domainSeparate(msg);
-    expect(out.length).toBe(26 + 4 + 5);
+  const D = MESSAGE_DOMAIN.length;
+
+  it('lays out domain || u32le(len origin) || origin || u32le(len message) || message', () => {
+    const origin = 'https://a.example';
+    const out = domainSeparate(origin, Uint8Array.of(0xde, 0xad));
+    expect(hex(out)).toBe(
+      hex(MESSAGE_DOMAIN) + '11000000' + hex(enc.encode(origin)) + '02000000' + 'dead',
+    );
   });
 
-  it('writes MESSAGE_DOMAIN into the first 26 bytes', () => {
-    const msg = new TextEncoder().encode('anything');
-    const out = domainSeparate(msg);
-    expect(Array.from(out.subarray(0, 26))).toEqual(Array.from(MESSAGE_DOMAIN));
-  });
-
-  it('encodes message.length as u32 little-endian at offset 26', () => {
-    // We use 0x223344 instead of 0x11223344 to avoid allocating 287 MB in
-    // the test worker. This still exercises three distinct little-endian
-    // byte positions and asserts the little-endian order.
-    const len = 0x00223344; // ~2.2 MB — safe for worker memory
-    const msg = new Uint8Array(len);
-    const out = domainSeparate(msg);
-    expect(out[26]).toBe(0x44);
-    expect(out[27]).toBe(0x33);
-    expect(out[28]).toBe(0x22);
-    expect(out[29]).toBe(0x00);
-  });
-
-  it('appends the message verbatim after the length prefix', () => {
-    const msg = Uint8Array.of(0xde, 0xad, 0xbe, 0xef);
-    const out = domainSeparate(msg);
-    expect(Array.from(out.subarray(30))).toEqual([0xde, 0xad, 0xbe, 0xef]);
-  });
-
-  it('handles the empty message: domain || 0x00000000 || (nothing)', () => {
-    const out = domainSeparate(new Uint8Array(0));
-    expect(out.length).toBe(26 + 4);
-    expect(Array.from(out.subarray(0, 26))).toEqual(Array.from(MESSAGE_DOMAIN));
-    expect(out[26]).toBe(0x00);
-    expect(out[27]).toBe(0x00);
-    expect(out[28]).toBe(0x00);
-    expect(out[29]).toBe(0x00);
+  it('encodes the message length as u32 little-endian', () => {
+    // 0x223344 rather than 0x11223344 keeps the worker's memory small while
+    // still exercising three distinct byte positions.
+    const origin = 'https://a.example';
+    const out = domainSeparate(origin, new Uint8Array(0x00223344));
+    const at = D + 4 + origin.length;
+    expect(Array.from(out.subarray(at, at + 4))).toEqual([0x44, 0x33, 0x22, 0x00]);
   });
 
   it('length-prefix aliasing at 2^32 is unreachable: u32LE throws instead of wrapping', () => {
-    // We cannot allocate a 4 GB Uint8Array to exercise the real
-    // `domainSeparate` at length = 2^32, so pin the guard it relies on:
-    // the u32LE length prefix rejects out-of-range values rather than
-    // encoding 2^32 + 5 identically to 5.
     expect(() => u32LE(2 ** 32)).toThrow(RangeError);
     expect(() => u32LE(2 ** 32 + 5)).toThrow(RangeError);
   });
 
-  it('is deterministic: two calls on equal input produce byte-equal output', () => {
-    const msg = Uint8Array.of(1, 2, 3, 4, 5);
-    const a = domainSeparate(msg);
-    const b = domainSeparate(msg);
-    expect(Array.from(a)).toEqual(Array.from(b));
+  it('moving bytes between origin and message changes the preimage', () => {
+    // Without the origin length, "https://a.example" + "x…" and
+    // "https://a.examplex" + "…" would concatenate identically.
+    const a = domainSeparate('https://a.example', enc.encode('x1'));
+    const b = domainSeparate('https://a.examplex', enc.encode('1'));
+    expect(hex(a)).not.toBe(hex(b));
   });
 
-  it('collision-resistance: (1,2,3) vs (1,2,3,0) produce different preimages', () => {
-    const a = domainSeparate(Uint8Array.of(1, 2, 3));
-    const b = domainSeparate(Uint8Array.of(1, 2, 3, 0));
-    expect(Array.from(a)).not.toEqual(Array.from(b));
-    // Specifically, the length prefix differs (3 vs 4).
-    expect(a[26]).toBe(0x03);
-    expect(b[26]).toBe(0x04);
+  it('a trailing NUL is not its truncation', () => {
+    const a = domainSeparate('https://a.example', Uint8Array.of(1, 2, 3));
+    const b = domainSeparate('https://a.example', Uint8Array.of(1, 2, 3, 0));
+    expect(hex(a)).not.toBe(hex(b));
   });
 
-  it('collision-resistance: domainSeparate(A||B) != domainSeparate(A) and != domainSeparate(B)', () => {
-    const A = Uint8Array.of(0xaa, 0xbb);
-    const B = Uint8Array.of(0xcc, 0xdd);
-    const AB = Uint8Array.of(0xaa, 0xbb, 0xcc, 0xdd);
-    const dA = domainSeparate(A);
-    const dB = domainSeparate(B);
-    const dAB = domainSeparate(AB);
-    expect(Array.from(dAB)).not.toEqual(Array.from(dA));
-    expect(Array.from(dAB)).not.toEqual(Array.from(dB));
+  it.each([
+    ['a trailing slash', 'https://a.example/'],
+    ['a path', 'https://a.example/login'],
+    ['upper case', 'https://A.example'],
+    ['a default port', 'https://a.example:443'],
+    ['a bare host', 'a.example'],
+    ['the opaque origin', 'null'],
+    ['a data: URL', 'data:text/plain,hi'],
+    ['the empty string', ''],
+  ])('refuses %s as the origin', (_name, origin) => {
+    expect(() => domainSeparate(origin, new Uint8Array(0))).toThrow(TypeError);
   });
 });

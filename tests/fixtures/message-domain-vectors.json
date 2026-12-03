@@ -1,0 +1,53 @@
+{
+  "description": "SoulPass signMessage preimage: '\\x19SoulPass Signed Message v2:\\n' || u32le(len(origin)) || origin || u32le(len(message)) || message; challenge = SHA-256(preimage). Source of truth: soulpass-passkey-sdk src/wire-format/message-domain.ts. Copy byte-for-byte, never hand-edit.",
+  "vectors": [
+    {
+      "name": "sign-in text",
+      "origin": "https://app.example",
+      "messageHex": "6170702e6578616d706c652077616e747320796f7520746f207369676e20696e0a4e6f6e63653a20386631633261",
+      "preimageHex": "19536f756c50617373205369676e6564204d6573736167652076323a0a1300000068747470733a2f2f6170702e6578616d706c652e0000006170702e6578616d706c652077616e747320796f7520746f207369676e20696e0a4e6f6e63653a20386631633261",
+      "challengeHex": "cf2c21381f2c7686c1008f6ec948d5bba3a774ee5d727f7cd8993dceb016853f",
+      "challengeBase64url": "zywhOB8sdobBAI9uyUjVu6OndO5dcn982Jk9zrAWhT8"
+    },
+    {
+      "name": "same message, another origin",
+      "origin": "https://evil.example",
+      "messageHex": "6170702e6578616d706c652077616e747320796f7520746f207369676e20696e0a4e6f6e63653a20386631633261",
+      "preimageHex": "19536f756c50617373205369676e6564204d6573736167652076323a0a1400000068747470733a2f2f6576696c2e6578616d706c652e0000006170702e6578616d706c652077616e747320796f7520746f207369676e20696e0a4e6f6e63653a20386631633261",
+      "challengeHex": "fc7c1f94290fee5702cd28f71e541032e9536c0747c2125faa4d09f01ed1f28c",
+      "challengeBase64url": "_HwflCkP7lcCzSj3HlQQMulTbAdHwhJfqk0J8B7R8ow"
+    },
+    {
+      "name": "localhost with port",
+      "origin": "http://localhost:3000",
+      "messageHex": "68656c6c6f",
+      "preimageHex": "19536f756c50617373205369676e6564204d6573736167652076323a0a15000000687474703a2f2f6c6f63616c686f73743a333030300500000068656c6c6f",
+      "challengeHex": "685caa6cf0042a0ee89dd2221b44bd4bee3011e00f50065b85b06da15a949320",
+      "challengeBase64url": "aFyqbPAEKg7ondIiG0S9S-4wEeAPUAZbhbBtoVqUkyA"
+    },
+    {
+      "name": "empty message",
+      "origin": "https://app.example",
+      "messageHex": "",
+      "preimageHex": "19536f756c50617373205369676e6564204d6573736167652076323a0a1300000068747470733a2f2f6170702e6578616d706c6500000000",
+      "challengeHex": "e0de6788c70816588a94809fefcd3894f9492fdc6b8db3d707f0a502217cfb66",
+      "challengeBase64url": "4N5niMcIFliKlICf7804lPlJL9xrjbPXB_ClAiF8-2Y"
+    },
+    {
+      "name": "binary message",
+      "origin": "https://app.example",
+      "messageHex": "00deadbeefff",
+      "preimageHex": "19536f756c50617373205369676e6564204d6573736167652076323a0a1300000068747470733a2f2f6170702e6578616d706c650600000000deadbeefff",
+      "challengeHex": "ece3815b2d38eac5dd349a448381a02375eca065fe9bd872f67d33a69233244f",
+      "challengeBase64url": "7OOBWy046sXdNJpEg4GgI3XsoGX-m9hy9n0zppIzJE8"
+    },
+    {
+      "name": "non-ascii message",
+      "origin": "https://app.example",
+      "messageHex": "e7adbee5908d20e29c93",
+      "preimageHex": "19536f756c50617373205369676e6564204d6573736167652076323a0a1300000068747470733a2f2f6170702e6578616d706c650a000000e7adbee5908d20e29c93",
+      "challengeHex": "2f803c56c2d7049e3f42db904f7628382d384c247f8918df8d12f435360ca475",
+      "challengeBase64url": "L4A8VsLXBJ4_QtuQT3YoOC04TCR_iRjfjRL0NTYMpHU"
+    }
+  ]
+}

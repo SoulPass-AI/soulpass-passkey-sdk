@@ -272,31 +272,48 @@ unsent" transaction to hand back — use `adapter.sendTransaction(tx, connection
 ## Verifying a signed message
 
 `signMessage(bytes)` returns a bare WebAuthn assertion (`signature`,
-`authenticatorData`, `clientDataJSON`). Verify it on your server, never in the
-page that asked for it:
+`authenticatorData`, `clientDataJSON`) over `bytes` **bound to the origin of
+the page that called it**. Verify it on your server, never in the page that
+asked for it:
 
 ```ts
 import { getWalletState, verifySignedMessage, SigScheme } from '@soulpass/passkey-sdk/protocol'
 
+const origin = 'https://app.example' // the page that called signMessage
 const state = await getWalletState(connection, accountAddress)
 const ok = state.authorities
   .filter((a) => a.sigScheme === SigScheme.Webauthn)
-  .some((a) => verifySignedMessage({ message, ...signed, publicKey: a.pubkey }))
+  .some((a) => verifySignedMessage({ message, origin, ...signed, publicKey: a.pubkey }))
 ```
 
-It recomputes the challenge (`SHA-256(domainSeparate(message))`), requires
-`type: "webauthn.get"`, a wallet `origin` (`https://soulpass.ai`; pass
-`deployment: 'devnet'` to also accept the test wallet), no `crossOrigin`, the
-`soulpass.ai` rpIdHash, user presence and verification, and a valid P-256
-signature. The key must be an authority of the wallet you expect: a valid
-signature under any other key says nothing about that wallet. A wallet not yet
-on chain has no authority list to read (`WalletNotDeployedError`).
+The challenge the passkey signs is `SHA-256(domainSeparate(origin, message))`:
 
-**The signature does not name the site that requested it.** The signed bytes
-are the message alone, so a signature one site obtained verifies just as well
-when replayed to another. Every message you ask users to sign must therefore
-contain your domain and a single-use nonce you issued, and your verifier must
-check both (for example `example.com wants you to sign in\nNonce: <nonce>`).
+```
+'\x19SoulPass Signed Message v2:\n' || u32le(len(origin)) || origin || u32le(len(message)) || message
+```
+
+`origin` is the serialized origin of the page that called `signMessage`
+(`window.location.origin`: scheme, host and non-default port, no trailing
+slash), as the browser reported it to the wallet popup — the wallet never takes
+it from anything the page says about itself. Pass your own constant, not one
+the client sent you; if your page and your API live on different origins, pass
+the page's. A value that is not a serialized origin throws `TypeError`. A
+signature another site obtained does not verify for yours. Test vectors:
+`tests/fixtures/message-domain-vectors.json`.
+
+`verifySignedMessage` also requires `type: "webauthn.get"`, a wallet `origin`
+in clientDataJSON (`https://soulpass.ai`; pass `deployment: 'devnet'` to also
+accept the test wallet), no `crossOrigin`, the `soulpass.ai` rpIdHash, user
+presence and verification, and a valid P-256 signature.
+
+`true` still leaves two checks to you:
+
+- **Freshness.** The signature replays to your own origin as often as anyone
+  presents it. Put a single-use nonce you issued in every message and consume
+  it when you verify (for example `app.example wants you to sign in\nNonce: <nonce>`).
+- **Which wallet.** The key must be an authority of the wallet you expect: a
+  valid signature under any other key says nothing about that wallet. A wallet
+  not yet on chain has no authority list to read (`WalletNotDeployedError`).
 
 ## The two addresses (you usually need one)
 

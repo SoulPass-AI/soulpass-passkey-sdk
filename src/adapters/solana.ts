@@ -227,7 +227,7 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
    * Returns only the raw WebAuthn assertion signature. A dApp cannot verify
    * this byte sequence against a Solana Ed25519 public key — passkey-aware
    * dApps should call `SoulPassWallet.signMessage` directly to also receive
-   * `authenticatorData` + `clientDataJSON`.
+   * `authenticatorData` + `clientDataJSON` (checked with `verifySignedMessage`).
    */
   async signMessage(message: Uint8Array): Promise<Uint8Array> {
     const result = await this.wallet.signMessage(message)

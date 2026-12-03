@@ -6,7 +6,8 @@ import { verifySignedMessage, domainSeparate, base64urlNoPad } from '../src/prot
 const enc = new TextEncoder()
 const privateKey = p256.utils.randomSecretKey()
 const publicKey = p256.getPublicKey(privateKey, true)
-const message = enc.encode('example.com wants you to sign in\nNonce: 8f1c2a')
+const message = enc.encode('app.example wants you to sign in\nNonce: 8f1c2a')
+const origin = 'https://app.example'
 
 /** What the wallet popup returns for `message`, with each part overridable. */
 function assertion(over: {
@@ -17,7 +18,7 @@ function assertion(over: {
 } = {}) {
   const client = {
     type: 'webauthn.get',
-    challenge: base64urlNoPad(sha256(domainSeparate(message))),
+    challenge: base64urlNoPad(sha256(domainSeparate(origin, message))),
     origin: 'https://soulpass.ai',
     crossOrigin: false,
     ...over.client,
@@ -28,17 +29,21 @@ function assertion(over: {
   ])
   const digest = sha256(new Uint8Array([...authenticatorData, ...sha256(clientDataJSON)]))
   const signature = p256.sign(digest, over.key ?? privateKey, { prehash: false }).toDERRawBytes()
-  return { message, signature, authenticatorData, clientDataJSON, publicKey }
+  return { message, origin, signature, authenticatorData, clientDataJSON, publicKey }
 }
 
 describe('verifySignedMessage', () => {
-  it('accepts a user-verified assertion over the domain-separated message', () => {
+  it('accepts a user-verified assertion over the origin-bound message', () => {
     expect(verifySignedMessage(assertion())).toBe(true)
   })
 
   it.each([
     ['another message', { ...assertion(), message: enc.encode('something else') }],
+    ['a signature another site requested', { ...assertion(), origin: 'https://other.example' }],
     ['a raw-message challenge (no domain separation)', assertion({ client: { challenge: base64urlNoPad(sha256(message)) } })],
+    ['the unbound v1 preimage', assertion({ client: { challenge: base64urlNoPad(sha256(new Uint8Array([
+      ...enc.encode('\x19SoulPass Signed Message:\n'), message.length, 0, 0, 0, ...message,
+    ]))) } })],
     ['a webauthn.create ceremony', assertion({ client: { type: 'webauthn.create' } })],
     ['an origin off the wallet allowlist', assertion({ client: { origin: 'https://evil.example' } })],
     ['the test wallet on mainnet', assertion({ client: { origin: 'https://test.soulpass.ai' } })],
@@ -52,6 +57,10 @@ describe('verifySignedMessage', () => {
     ['short authenticatorData', { ...assertion(), authenticatorData: new Uint8Array(36) }],
   ])('refuses %s', (_name, input) => {
     expect(verifySignedMessage(input)).toBe(false)
+  })
+
+  it.each(['https://app.example/', 'app.example', 'null'])('throws on the non-origin %s instead of answering false', (bad) => {
+    expect(() => verifySignedMessage({ ...assertion(), origin: bad })).toThrow(TypeError)
   })
 
   it('accepts the test wallet only for a devnet deployment', () => {
