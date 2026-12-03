@@ -287,6 +287,19 @@ describe('dual-channel beginSignTransaction', () => {
     })
   })
 
+  it.each([
+    ['no signature', { status: 'completed' }],
+    ['a non-string signature', { status: 'completed', signature: 42 }],
+    ['a signature that is not 64 base58 bytes', { status: 'completed', signature: 'app-sig' }],
+  ])('a relay "completed" with %s rejects as PROTOCOL_ERROR', async (_name, status) => {
+    const h = harness()
+    stubRelay(() => status)
+    const p = h.wallet.beginSignTransaction().send(new Uint8Array([1]))
+    p.catch(() => {})
+    await vi.advanceTimersByTimeAsync(2500)
+    await expect(p).rejects.toMatchObject({ code: 'PROTOCOL_ERROR' })
+  })
+
   it('cancel() aborts the relay poll', async () => {
     const h = harness()
     const calls = stubRelay(() => ({ status: 'pending' }))

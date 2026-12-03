@@ -6,7 +6,8 @@
 // program cover both the numeric path and the leading-`1` (zero byte) path.
 import { describe, it, expect } from 'vitest'
 import { Keypair, PublicKey } from '@solana/web3.js'
-import { base58ToPubkeyBytes } from '../../src/wire-format/base58'
+import { base58ToPubkeyBytes, isBase58Signature } from '../../src/wire-format/base58'
+import { getBase58Decoder } from '@solana/kit'
 
 describe('base58ToPubkeyBytes', () => {
   it('matches PublicKey.toBytes() for random keypairs', () => {
@@ -39,5 +40,28 @@ describe('base58ToPubkeyBytes', () => {
     ).toThrow(RangeError)
     // 45 chars exceeds the 44-char ceiling for 32-byte values.
     expect(() => base58ToPubkeyBytes('2'.repeat(45))).toThrow(RangeError)
+  })
+})
+
+/** bytes → base58 text (kit names it from the string's side: a decoder). */
+const b58 = (bytes: Uint8Array) => getBase58Decoder().decode(bytes)
+
+describe('isBase58Signature', () => {
+  it('accepts exactly 64 bytes, leading zero bytes included', () => {
+    const sig = new Uint8Array(64).map((_, i) => (i * 37 + 11) & 0xff)
+    expect(isBase58Signature(b58(sig))).toBe(true)
+    sig.fill(0, 0, 3)
+    expect(isBase58Signature(b58(sig))).toBe(true)
+  })
+
+  it.each([
+    ['63 bytes', b58(new Uint8Array(63).fill(9))],
+    ['65 bytes', b58(new Uint8Array(65).fill(9))],
+    ['a 32-byte pubkey', '11111111111111111111111111111111'],
+    ['a non-alphabet character', '0'.repeat(88)],
+    ['empty', ''],
+    ['a non-string', 42],
+  ])('refuses %s', (_name, value) => {
+    expect(isBase58Signature(value)).toBe(false)
   })
 })

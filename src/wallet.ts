@@ -21,6 +21,7 @@ import type {
   StatePda,
 } from './types'
 import { validateStatePda, validateVaultPda } from './types'
+import { isBase58Signature } from './wire-format/base58'
 import { MAIN_VAULT_INDEX } from './wire-format/constants'
 import type {
   PaymentAccount,
@@ -717,8 +718,10 @@ export class SoulPassWallet {
         return // aborted — the popup leg won or the session was cancelled
       }
       mailbox = 'final'
-      if (result.status === 'completed' && result.signature) {
-        settle({ result: { signature: result.signature } })
+      if (result.status === 'completed') {
+        settle(isBase58Signature(result.signature)
+          ? { result: { signature: result.signature } }
+          : { error: new SoulPassError('PROTOCOL_ERROR', 'relay answered completed without a valid transaction signature') })
       } else if (result.status === 'cancelled') {
         settle({ error: new SoulPassError('USER_REJECTED', 'cancelled in app') })
       } else {
