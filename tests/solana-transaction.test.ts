@@ -61,6 +61,9 @@ describe('v1 transaction boundary', () => {
 
   it('adds measured headroom while keeping total priority fee constant, and fails closed on missing measurements', () => {
     expect(resourcesFromSimulation({ err: null, unitsConsumed: 100_000, loadedAccountsDataSize: 33_000 }, 731n)).toEqual({ computeUnitLimit: 110_000, loadedAccountsDataSizeLimit: 65_536, priorityFeeLamports: 731n })
+    expect(resourcesFromSimulation({ err: null, unitsConsumed: 100_000, loadedAccountsDataSize: 33_000 }, 0n, 20_000).computeUnitLimit).toBe(130_000)
+    expect(resourcesFromSimulation({ err: null, unitsConsumed: 1_400_000, loadedAccountsDataSize: 33_000 }, 0n, 20_000).computeUnitLimit).toBe(1_400_000)
+    expect(() => resourcesFromSimulation({ err: null, unitsConsumed: 1, loadedAccountsDataSize: 1 }, 0n, -1)).toThrow('headroom')
     expect(() => resourcesFromSimulation({ err: null, unitsConsumed: 1 })).toThrow('omitted')
     expect(() => resourcesFromSimulation({ err: { InstructionError: [0, 'Custom'] } })).toThrow('failed')
   })
@@ -120,6 +123,9 @@ describe('priority fee (D2/D3)', () => {
     const tx = await optimizeV1Transaction(connection, transfer(), { computeUnitPriceMicroLamports: '50000' })
     expect(tx.message.config.computeUnitLimit).toBe(110_000)
     expect(tx.message.config.priorityFeeLamports).toBe(5_500n)
+    const roomy = await optimizeV1Transaction(connection, transfer(), { computeUnitPriceMicroLamports: '50000', computeUnitHeadroom: 20_000 })
+    expect(roomy.message.config.computeUnitLimit).toBe(130_000)
+    expect(roomy.message.config.priorityFeeLamports).toBe(6_500n)
   })
 })
 

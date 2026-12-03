@@ -410,18 +410,24 @@ export function compileV1Transaction(args: {
   return new SolanaTransaction(new SolanaMessage(compiled))
 }
 
-/** A fixed total priority fee does not increase when resource headroom is added. */
+/**
+ * Measured resources +10%. `computeUnitHeadroom` adds fixed CU after the 10%,
+ * before the 1.4M cap, for programs whose CU varies between the client's
+ * simulation and the sponsor's by more than 10% (Jupiter Lend's exchange-price
+ * accrual branch). A fixed total priority fee does not increase when headroom is added.
+ */
 export function resourcesFromSimulation(result: {
   err: unknown
   unitsConsumed?: number
   loadedAccountsDataSize?: number
-}, priorityFeeLamports = 0n): SolanaTransactionResources {
+}, priorityFeeLamports = 0n, computeUnitHeadroom = 0): SolanaTransactionResources {
   if (result.err != null) throw new Error('Solana transaction simulation failed')
   if (result.unitsConsumed === undefined || result.loadedAccountsDataSize === undefined) throw new Error('RPC omitted transaction resource measurements')
   integerInRange(result.unitsConsumed, 0, SOLANA_MAX_COMPUTE_UNITS, 'measured compute units')
   integerInRange(result.loadedAccountsDataSize, 0, SOLANA_MAX_LOADED_ACCOUNT_BYTES, 'measured loaded account data')
+  integerInRange(computeUnitHeadroom, 0, SOLANA_MAX_COMPUTE_UNITS, 'compute unit headroom')
   const config = {
-    computeUnitLimit: Math.min(SOLANA_MAX_COMPUTE_UNITS, Math.max(1, Math.ceil(result.unitsConsumed * 110 / 100))),
+    computeUnitLimit: Math.min(SOLANA_MAX_COMPUTE_UNITS, Math.max(1, Math.ceil(result.unitsConsumed * 110 / 100) + computeUnitHeadroom)),
     loadedAccountsDataSizeLimit: Math.min(SOLANA_MAX_LOADED_ACCOUNT_BYTES, Math.max(32_768, Math.ceil(result.loadedAccountsDataSize * 110 / (100 * 32_768)) * 32_768)),
     priorityFeeLamports,
   }
@@ -435,12 +441,12 @@ export function resourcesFromSimulation(result: {
  * ({@link priorityFeeLamportsFromPrice}) at `computeUnitPriceMicroLamports`
  * when the caller sets one, otherwise at the estimate for the transaction's
  * writable accounts ({@link estimateComputeUnitPriceMicroLamports}, asked of
- * `priorityFeeRpc`, default `rpc`).
+ * `priorityFeeRpc`, default `rpc`). `computeUnitHeadroom`: see {@link resourcesFromSimulation}.
  */
 export async function optimizeV1Transaction(
   rpc: SolanaRpcSource,
   transaction: SolanaTransaction,
-  options: { computeUnitPriceMicroLamports?: string | bigint; priorityFeeRpc?: SolanaRpcSource } = {},
+  options: { computeUnitPriceMicroLamports?: string | bigint; priorityFeeRpc?: SolanaRpcSource; computeUnitHeadroom?: number } = {},
 ): Promise<SolanaTransaction> {
   if (hasSignature(transaction.signatures)) throw new Error('Estimate resources before signing the outer transaction')
   const { message } = transaction
@@ -451,7 +457,7 @@ export async function optimizeV1Transaction(
     simulateProbe(rpc, probe),
     options.computeUnitPriceMicroLamports ?? estimateComputeUnitPriceMicroLamports(options.priorityFeeRpc ?? rpc, writableAccountKeys(transaction)),
   ])
-  const config = resourcesFromSimulation(result)
+  const config = resourcesFromSimulation(result, 0n, options.computeUnitHeadroom)
   return compileV1Transaction({ ...draft, config: { ...config, priorityFeeLamports: priorityFeeLamportsFromPrice(price, config.computeUnitLimit), heapSize: message.config.heapSize } })
 }
 
