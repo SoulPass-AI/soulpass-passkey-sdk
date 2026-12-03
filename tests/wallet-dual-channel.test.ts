@@ -4,6 +4,8 @@ import { SoulPassError } from '../src/errors'
 import { CHANNEL_ID_CHARS, jsonResponse } from './helpers'
 
 const CHANNEL_RE = new RegExp(`[?&]channel=(${CHANNEL_ID_CHARS})(&|$)`)
+/** A well-formed base58 transaction signature (64 bytes). */
+const APP_SIG = '4wC9xkS7gqVzHZmrMiTbPS1CZV1XFJsTH9r2ofuKaGnGZGU44WR16wEoCAWwmzWb6nV9LMeFizT2ZgnhLYjzCdEz'
 
 type PopupHarness = {
   wallet: SoulPassWallet
@@ -134,9 +136,9 @@ describe('dual-channel beginSignTransaction', () => {
     const session = h.wallet.beginSignTransaction()
     const p = session.send(new Uint8Array([1]))
     await vi.advanceTimersByTimeAsync(10)
-    status = { status: 'completed', signature: 'app-sig' }
+    status = { status: 'completed', signature: APP_SIG }
     await vi.advanceTimersByTimeAsync(2500)
-    await expect(p).resolves.toEqual({ signature: 'app-sig' })
+    await expect(p).resolves.toEqual({ signature: APP_SIG })
   })
 
   it('relay cancelled rejects as USER_REJECTED', async () => {
@@ -159,9 +161,9 @@ describe('dual-channel beginSignTransaction', () => {
     // Universal-link takeover: the popup window dies without any postMessage.
     h.setPopupOpen(false)
     await vi.advanceTimersByTimeAsync(2000) // watchdog ticks past 500ms — must not reject
-    status = { status: 'completed', signature: 'app-sig' }
+    status = { status: 'completed', signature: APP_SIG }
     await vi.advanceTimersByTimeAsync(2500)
-    await expect(p).resolves.toEqual({ signature: 'app-sig' })
+    await expect(p).resolves.toEqual({ signature: APP_SIG })
   })
 
   it('non-channel flows keep the POPUP_CLOSED watchdog behavior', async () => {
@@ -194,9 +196,95 @@ describe('dual-channel beginSignTransaction', () => {
     h.setPopupOpen(false) // takeover happened before the dApp finished building the tx
     const p = session.send(new Uint8Array([1]))
     await vi.advanceTimersByTimeAsync(10)
-    status = { status: 'completed', signature: 'late-sig' }
+    status = { status: 'completed', signature: APP_SIG }
     await vi.advanceTimersByTimeAsync(2500)
-    await expect(p).resolves.toEqual({ signature: 'late-sig' })
+    await expect(p).resolves.toEqual({ signature: APP_SIG })
+  })
+
+  describe('the relay mailbox is cancelled unless the relay itself answered', () => {
+    const cancels = (calls: FetchCall[]) => calls.filter((c) => c.url.endsWith('/user/v1/sign-channels/cancel'))
+
+    async function started(pollStatus: () => Record<string, unknown> = () => ({ status: 'pending' })) {
+      const h = harness()
+      const calls = stubRelay(pollStatus)
+      const session = h.wallet.beginSignTransaction()
+      const channelId = h.openedPaths[0].match(CHANNEL_RE)![1]
+      h.emit({ type: 'READY' })
+      const p = session.send(new Uint8Array([1]))
+      p.catch(() => {})
+      await vi.advanceTimersByTimeAsync(10)
+      const sentId = (h.sendSpy.mock.calls[0][0] as { id: string }).id
+      return { h, calls, session, channelId, p, sentId }
+    }
+
+    it.each([
+      ['the popup signed', (t: Awaited<ReturnType<typeof started>>) =>
+        t.h.emit({ type: 'SIGN_SUCCESS', id: t.sentId, payload: { signature: 'popup-sig' } })],
+      ['the popup refused', (t: Awaited<ReturnType<typeof started>>) =>
+        t.h.emit({ type: 'ERROR', id: t.sentId, payload: { code: 'USER_REJECTED', message: 'no' } })],
+      ['the dApp called cancel()', (t: Awaited<ReturnType<typeof started>>) => t.session.cancel()],
+    ])('when %s', async (_name, end) => {
+      const t = await started()
+      end(t)
+      await vi.advanceTimersByTimeAsync(10)
+      const sent = cancels(t.calls)
+      expect(sent).toHaveLength(1)
+      expect(JSON.parse(sent[0].init!.body as string)).toEqual({ channelId: t.channelId })
+      expect(sent[0].init!.keepalive).toBe(true)
+    })
+
+    it('when the deadline passes', async () => {
+      const t = await started()
+      await vi.advanceTimersByTimeAsync(301_000)
+      await expect(t.p).rejects.toMatchObject({ code: 'TIMEOUT' })
+      expect(cancels(t.calls)).toHaveLength(1)
+    })
+
+    it('after the payload lands, when the flow ended while it was in flight', async () => {
+      const h = harness()
+      let landPut: (() => void) | undefined
+      const calls: FetchCall[] = []
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, init })
+        if (url.endsWith('/payload')) await new Promise<void>((r) => { landPut = r })
+        return jsonResponse({ status: 'pending' })
+      }))
+      const session = h.wallet.beginSignTransaction()
+      session.send(new Uint8Array([1])).catch(() => {})
+      await vi.advanceTimersByTimeAsync(10)
+      session.cancel()
+      expect(cancels(calls)).toHaveLength(0)
+      landPut!()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(cancels(calls)).toHaveLength(1)
+      expect(calls.some((c) => c.url.includes('result-poll'))).toBe(false)
+    })
+
+    it.each([
+      ['completed', { status: 'completed', signature: APP_SIG }],
+      ['cancelled', { status: 'cancelled' }],
+      ['error', { status: 'error', message: 'boom' }],
+    ])('not when the relay answered %s', async (_name, status) => {
+      const t = await started(() => status)
+      await vi.advanceTimersByTimeAsync(2500)
+      await t.p.catch(() => {})
+      expect(cancels(t.calls)).toHaveLength(0)
+    })
+
+    it('not when the payload never landed', async () => {
+      const h = harness()
+      const calls: FetchCall[] = []
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, init })
+        return url.endsWith('/payload') ? new Response('{}', { status: 500 }) : jsonResponse({})
+      }))
+      const session = h.wallet.beginSignTransaction()
+      session.send(new Uint8Array([1])).catch(() => {})
+      await vi.advanceTimersByTimeAsync(10)
+      session.cancel()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(cancels(calls)).toHaveLength(0)
+    })
   })
 
   it('cancel() aborts the relay poll', async () => {

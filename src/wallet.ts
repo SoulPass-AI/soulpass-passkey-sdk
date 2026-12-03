@@ -674,6 +674,9 @@ export class SoulPassWallet {
    *
    * Returns a disposer that aborts the poll and clears the deadline — the leg
    * owns its own resources instead of parking them in the caller's closure.
+   * Unless the relay itself gave the terminal answer, disposing also cancels
+   * the mailbox (once the payload has landed): a request the dApp is no longer
+   * waiting for must not stay claimable in the app for the rest of its TTL.
    */
   private startRelayLeg(
     channelId: string,
@@ -681,6 +684,9 @@ export class SoulPassWallet {
     settle: (outcome: { result: { signature: string } } | { error: Error }) => void,
   ): () => void {
     const abort = new AbortController()
+    // putting → delivered → final, or putting → absent; `disposed` may come at any point.
+    let mailbox: 'putting' | 'delivered' | 'absent' | 'final' = 'putting'
+    let disposed = false
 
     // Poll only after the payload lands: starting both in the same tick
     // guarantees a first GET that races the POST creating the channel and can
@@ -695,13 +701,22 @@ export class SoulPassWallet {
         ...payload,
         productType: this.config.productType,
       })
-      if (!delivered) return
+      if (!delivered) {
+        mailbox = 'absent'
+        return
+      }
+      mailbox = 'delivered'
+      if (disposed) {
+        void this.signChannel.cancel(channelId)
+        return
+      }
       let result
       try {
         result = await this.signChannel.pollResult(channelId, { signal: abort.signal })
       } catch {
         return // aborted — the popup leg won or the session was cancelled
       }
+      mailbox = 'final'
       if (result.status === 'completed' && result.signature) {
         settle({ result: { signature: result.signature } })
       } else if (result.status === 'cancelled') {
@@ -719,8 +734,10 @@ export class SoulPassWallet {
     )
 
     return () => {
+      disposed = true
       abort.abort()
       clearTimeout(deadline)
+      if (mailbox === 'delivered') void this.signChannel.cancel(channelId)
     }
   }
 

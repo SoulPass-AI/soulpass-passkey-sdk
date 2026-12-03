@@ -11,8 +11,13 @@
  * receive an access token at connect time, so the channelId itself is the
  * capability (128-bit CSPRNG). It carries no secrets — a compiled transaction,
  * the wallet's identity (state PDA) and the index of the vault it moves; the
- * app derives that vault itself rather than trusting one from the dApp. The requesting origin is stamped server-side from the
- * HTTP Origin header; nothing this client claims about origin is trusted.
+ * app derives that vault itself rather than trusting one from the dApp. The
+ * server copies the HTTP Origin header into the mailbox as an unverified label
+ * (any non-browser client forges it); it never proves which site asked.
+ *
+ * A flow that ends any other way than by the relay's own terminal answer
+ * (popup reply, `cancel()`, deadline) cancels the mailbox, so the app can no
+ * longer claim a request the dApp has already given up on.
  */
 import { base64urlNoPad } from './encoding'
 import { SoulPassError } from './errors'
@@ -21,7 +26,7 @@ import type { SDKSignTransactionMessage } from './types'
 
 const CHANNEL_ID_BYTES = 16
 
-/** Relay route base — both endpoints below live under it. */
+/** Relay route base — every endpoint below lives under it. */
 const SIGN_CHANNEL_PATH = '/user/v1/sign-channels'
 
 /**
@@ -80,6 +85,30 @@ export class SignChannelClient {
       return res.ok
     } catch {
       // Relay unreachable — popup leg carries the flow.
+      return false
+    }
+  }
+
+  /**
+   * Close the mailbox: the relay records `cancelled` as its terminal result
+   * unless one is already there, after which no app can claim it and no
+   * claimant can post another result. Anonymous like `putPayload` (the
+   * channelId is the capability). Never rejects: the flow has already ended
+   * locally. `keepalive` lets it outlive a page that is navigating away.
+   */
+  async cancel(channelId: string): Promise<boolean> {
+    try {
+      const res = await fetch(`${this.apiUrl}${SIGN_CHANNEL_PATH}/cancel`, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'content-type': 'application/json',
+          [RESPONSE_MODE_HEADER]: RESPONSE_MODE_HTTP_STATUS_V1,
+        },
+        body: JSON.stringify({ channelId }),
+      })
+      return res.ok
+    } catch {
       return false
     }
   }
