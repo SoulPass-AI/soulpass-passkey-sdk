@@ -174,7 +174,3 @@ Not published to npm. Consumers vendor the built `dist/`:
   `vendor/soulpass-passkey-sdk/`, commit there.
 - `soulpass-ai` runs `scripts/check-vendor-sdk.mjs` to detect a stale
   vendor copy when this repo is checked out alongside it.
-
-`SoulPassWalletConfig.productType` exists because of this multi-consumer
-model: the popup needs the caller's product type or the JWT lands in the
-wrong backend namespace.

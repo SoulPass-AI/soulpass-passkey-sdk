@@ -73,7 +73,7 @@ export interface SoulPassProviderProps {
    * authenticator.
    */
   persist?: boolean
-  /** Override the sessionStorage key. Default scopes by productType. */
+  /** Override the sessionStorage key (default `soulpass:connection`). */
   storageKey?: string
   children: ReactNode
 }
@@ -105,15 +105,14 @@ export function SoulPassProvider({
   children,
 }: SoulPassProviderProps) {
   // One wallet per provider lifetime. Config is captured on first render —
-  // remount the provider (e.g. via `key`) to change network/productType.
+  // remount the provider (e.g. via `key`) to change network.
   const walletRef = useRef<SoulPassWallet | null>(null)
   if (walletRef.current === null) {
     walletRef.current = new SoulPassWallet(config)
   }
   const wallet = walletRef.current
 
-  const key =
-    storageKey ?? `soulpass:connection:${config?.productType ?? 'default'}`
+  const key = storageKey ?? 'soulpass:connection'
 
   // One state slot for the whole connection — `connected` and the address /
   // session fields are all views of it, so the pieces can't drift apart and

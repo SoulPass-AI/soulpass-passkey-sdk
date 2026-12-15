@@ -86,14 +86,8 @@ describe('SoulPassWallet', () => {
     expect(handler).not.toHaveBeenCalled()
   })
 
-  it('forwards productType to popup on CONNECT', () => {
-    // Why this is pinned: passkey signin is hosted by a cross-origin popup whose
-    // own X-Exchange-Info reflects productType=soulpass. The dApp's productType
-    // (e.g. 'tens') must reach matrix-user via the CONNECT payload → popup verify
-    // body → JwtSessionStore.issueWithProductOverride. Drop the forwarding and
-    // the JWT lands under the popup's namespace and the Gateway on the dApp's
-    // domain returns 401 immediately after sign-in.
-    const w = new SoulPassWallet({ network: 'devnet', productType: 'tens' })
+  it('CONNECT carries only the network', () => {
+    const w = new SoulPassWallet({ network: 'devnet' })
     const sendSpy = vi.spyOn(w['popup'], 'send').mockImplementation(() => {})
     vi.spyOn(w['popup'], 'open').mockImplementation(() => ({}) as Window)
     let onMessage: ((msg: any) => void) | null = null
@@ -112,7 +106,7 @@ describe('SoulPassWallet', () => {
     expect(sendSpy).toHaveBeenCalledWith({
       type: 'CONNECT',
       id: expect.any(String),
-      payload: { network: 'devnet', productType: 'tens' },
+      payload: { network: 'devnet' },
     })
   })
 
@@ -577,28 +571,6 @@ describe('SoulPassWallet', () => {
         vi.useRealTimers()
       }
     })
-  })
-
-  it('sends no productType in CONNECT when none is configured', () => {
-    // Older popup builds may strictly typecheck the payload — sending an explicit
-    // `productType: undefined` key would still trip a "has own property" guard.
-    // Spread-conditional in wallet.ts keeps the key absent when no productType.
-    const w = new SoulPassWallet({ network: 'devnet' })
-    const sendSpy = vi.spyOn(w['popup'], 'send').mockImplementation(() => {})
-    vi.spyOn(w['popup'], 'open').mockImplementation(() => ({}) as Window)
-    let onMessage: ((msg: any) => void) | null = null
-    vi.spyOn(w['popup'], 'onMessage').mockImplementation((h) => {
-      onMessage = h as typeof onMessage
-    })
-    vi.spyOn(w['popup'], 'close').mockImplementation(() => {})
-
-    void w.connect()
-    onMessage?.({ type: 'READY' })
-
-    expect(sendSpy).toHaveBeenCalledTimes(1)
-    const sentMessage = sendSpy.mock.calls[0][0] as { payload: Record<string, unknown> }
-    expect(sentMessage.payload.network).toBe('devnet')
-    expect(sentMessage.payload.productType).toBeUndefined()
   })
 
   describe('walletUrl normalization', () => {

@@ -18,7 +18,7 @@ import type {
   PaymentWallet,
   PreparedPayment,
 } from '../src/payments/types'
-import { jsonResponse, TEST_VAULT } from './helpers'
+import { envelopeResponse, TEST_VAULT } from './helpers'
 
 /**
  * Swap in a storage implementation. Each SoulPassPayments reads the salt once,
@@ -877,7 +877,7 @@ describe('SoulPassPayments', () => {
 describe('HttpPaymentIntentProvider', () => {
   it('creates direct payments without a merchant secret', async () => {
     const created = { paymentIntent: paymentIntent(), clientSecret: CLIENT_SECRET }
-    const fetchMock = vi.fn(async () => jsonResponse(created))
+    const fetchMock = vi.fn(async () => envelopeResponse(created))
     const provider = new HttpPaymentIntentProvider({
       baseUrl: 'https://pay.soulpass.ai/v1',
       fetch: fetchMock,
@@ -896,7 +896,7 @@ describe('HttpPaymentIntentProvider', () => {
 
   it('unwraps ResponseVo and sends the selected option and payer', async () => {
     const prepared = solanaPrepared()
-    const fetchMock = vi.fn(async () => jsonResponse(prepared))
+    const fetchMock = vi.fn(async () => envelopeResponse(prepared))
     const provider = new HttpPaymentIntentProvider({
       baseUrl: 'https://pay.soulpass.ai/v1/',
       fetch: fetchMock,
@@ -919,7 +919,7 @@ describe('HttpPaymentIntentProvider', () => {
 
   it('includes attemptId in completion', async () => {
     const fetchMock = vi.fn(async () =>
-      jsonResponse(paymentIntent({ status: 'processing', settlement: SOLANA_OPTION })))
+      envelopeResponse(paymentIntent({ status: 'processing', settlement: SOLANA_OPTION })))
     const provider = new HttpPaymentIntentProvider({
       baseUrl: 'https://pay.soulpass.ai/v1',
       fetch: fetchMock,
@@ -977,7 +977,7 @@ describe('HttpPaymentIntentProvider', () => {
   })
 
   it('opts into http-status-v1 on every call', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse(paymentIntent({})))
+    const fetchMock = vi.fn(async () => envelopeResponse(paymentIntent({})))
     const provider = new HttpPaymentIntentProvider({
       baseUrl: 'https://pay.soulpass.ai/v1',
       fetch: fetchMock,

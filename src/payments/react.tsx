@@ -78,7 +78,6 @@ export function useSoulPassPayments(
       config.network,
       config.apiUrl,
       config.paymentApiUrl,
-      config.productType,
       config.confirmationTimeoutMs,
       config.confirmationPollIntervalMs,
       config.preferredNetworks?.join(','),

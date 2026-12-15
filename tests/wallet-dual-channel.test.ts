@@ -98,7 +98,7 @@ describe('dual-channel beginSignTransaction', () => {
   })
 
   it('send() mirrors the payload to the relay under the same channelId', async () => {
-    const h = harness({ productType: 'tens' })
+    const h = harness()
     const calls = stubRelay(() => ({ status: 'pending' }))
     const session = h.wallet.beginSignTransaction()
     const channelId = h.openedPaths[0].match(CHANNEL_RE)![1]
@@ -114,7 +114,7 @@ describe('dual-channel beginSignTransaction', () => {
     expect(body.transaction).toBe('AQID')
     expect(body.walletAddress).toBe('StatePda1111111111111111111111111111111111')
     expect(body.vaultIndex).toBe(0)
-    expect(body.productType).toBe('tens')
+    expect(Object.keys(body).sort()).toEqual(['channelId', 'network', 'transaction', 'vaultIndex', 'walletAddress'])
     session.cancel()
   })
 

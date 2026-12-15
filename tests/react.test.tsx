@@ -14,7 +14,7 @@ import { TEST_STATE as STATE, TEST_VAULT as VAULT } from './helpers'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const LATER = () => Date.now() + 60_000
-const KEY = 'soulpass:connection:default'
+const KEY = 'soulpass:connection'
 
 let container: HTMLDivElement
 let root: Root
@@ -255,23 +255,5 @@ describe('SoulPassProvider', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(() => render(<Probe />)).toThrow(/SoulPassProvider/)
     spy.mockRestore()
-  })
-
-  it('scopes the storage key by productType', async () => {
-    render(
-      <SoulPassProvider config={{ productType: 'tens' }}>
-        <Probe />
-      </SoulPassProvider>,
-    )
-    vi.spyOn(latest!.wallet, 'connect').mockResolvedValue({
-      publicKey: VAULT,
-      walletAddress: VAULT,
-      accountAddress: STATE,
-    } as any)
-    await act(async () => {
-      await latest!.connect()
-    })
-    expect(sessionStorage.getItem('soulpass:connection:tens')).not.toBeNull()
-    expect(sessionStorage.getItem(KEY)).toBeNull()
   })
 })

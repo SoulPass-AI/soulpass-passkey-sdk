@@ -2,40 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { SoulPassWallet } from '../src/wallet'
 import { PopupManager } from '../src/popup-manager'
 
-// Runtime guardrails: the two integration mistakes that fail silently in
-// production (popup downgraded to a tab; JWT in the wrong backend namespace)
-// must announce themselves in the console at the moment they happen.
-
-describe('productType warning', () => {
-  // NOTE: test order matters — the warning fires once per module instance,
-  // so the "configured → silent" case must run before the first
-  // unconfigured construction trips the once-flag.
-  let warnSpy: ReturnType<typeof vi.spyOn>
-
-  beforeEach(() => {
-    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  })
-  afterEach(() => {
-    warnSpy.mockRestore()
-  })
-
-  it('does not warn when productType is configured', () => {
-    new SoulPassWallet({ network: 'devnet', productType: 'tens' })
-    expect(warnSpy).not.toHaveBeenCalled()
-  })
-
-  it('warns once (and only once) when productType is missing', () => {
-    new SoulPassWallet({ network: 'devnet' })
-    expect(warnSpy).toHaveBeenCalledTimes(1)
-    expect(warnSpy.mock.calls[0][0]).toMatch(/productType/)
-    // Post ext-namespace backend: omitting productType is VALID for third
-    // parties — the warning must say so, not threaten a 401.
-    expect(warnSpy.mock.calls[0][0]).toMatch(/scoped to your origin/)
-
-    new SoulPassWallet({ network: 'devnet' })
-    expect(warnSpy).toHaveBeenCalledTimes(1)
-  })
-})
+// Runtime guardrail: an integration mistake that fails silently in production
+// (popup downgraded to a tab) must announce itself in the console at the
+// moment it happens.
 
 describe('user-activation warning', () => {
   let warnSpy: ReturnType<typeof vi.spyOn>

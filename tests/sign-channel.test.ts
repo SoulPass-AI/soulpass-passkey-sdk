@@ -6,7 +6,7 @@ import {
 } from '../src/sign-channel'
 import { deriveApiUrl } from '../src/matrix-http'
 import type { StatePda, VaultPda } from '../src/types'
-import { CHANNEL_ID_RE, jsonResponse } from './helpers'
+import { CHANNEL_ID_RE, jsonResponse, problemResponse } from './helpers'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -47,7 +47,13 @@ describe('SignChannelClient.cancel', () => {
     expect(url).toBe('https://api.soulpass.ai/api/user/v1/sign-channels/cancel')
     expect(init.method).toBe('POST')
     expect(init.keepalive).toBe(true)
+    expect(init.headers).toEqual({ 'content-type': 'application/json' })
     expect(JSON.parse(init.body as string)).toEqual({ channelId: 'c'.repeat(22) })
+  })
+
+  it('a refusal is no answer, even though the problem document has a status', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => problemResponse(429, 'rate-limited', { retryAfterSec: 5 })))
+    await expect(new SignChannelClient('https://api.soulpass.ai/api').cancel('c'.repeat(22))).resolves.toBeNull()
   })
 
   it('never rejects', async () => {
@@ -67,8 +73,8 @@ describe('SignChannelClient.cancel', () => {
 })
 
 describe('SignChannelClient.putPayload', () => {
-  it('POSTs the payload to the sign-channels endpoint', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({}))
+  it('POSTs exactly the declared payload keys and only content-type; 204 means delivered', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetchMock)
     const client = new SignChannelClient('https://api.soulpass.ai/api')
     const delivered = await client.putPayload('c'.repeat(22), {
@@ -82,11 +88,27 @@ describe('SignChannelClient.putPayload', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://api.soulpass.ai/api/user/v1/sign-channels/payload')
     expect(init.method).toBe('POST')
-    const body = JSON.parse(init.body as string)
-    expect(body.channelId).toBe('c'.repeat(22))
-    expect(body.transaction).toBe('AQID')
-    expect(body.walletAddress).toBe('StaTe111')
-    expect(body.vaultIndex).toBe(0)
+    // The server rejects any undeclared key (400), so the body is exact.
+    expect(JSON.parse(init.body as string)).toEqual({
+      channelId: 'c'.repeat(22),
+      transaction: 'AQID',
+      walletAddress: 'StaTe111',
+      vaultIndex: 0,
+      network: 'mainnet-beta',
+    })
+    expect(init.headers).toEqual({ 'content-type': 'application/json' })
+  })
+  it('a refused payload reports the mailbox as undelivered', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => problemResponse(409, 'sign-request-conflict')))
+    const client = new SignChannelClient('https://api.soulpass.ai/api')
+    await expect(
+      client.putPayload('c'.repeat(22), {
+        transaction: 'AQID',
+        walletAddress: 'StaTe111' as StatePda,
+        vaultIndex: 0,
+        network: 'mainnet-beta',
+      }),
+    ).resolves.toBe(false)
   })
   it('only accepts the wallet identity — a vault is a type error', () => {
     const client = new SignChannelClient('https://api.soulpass.ai/api')
@@ -132,10 +154,53 @@ describe('SignChannelClient.pollResult', () => {
     const result: SignChannelResult = await resultP
     expect(result.status).toBe('completed')
     expect(result.signature).toBe('sig123')
-    const [url] = fetchMock.mock.calls[0] as unknown as [string]
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe(
       `https://api.soulpass.ai/api/user/v1/sign-channels/result-poll?channelId=${'c'.repeat(22)}`,
     )
+    expect(init.headers).toBeUndefined()
+  })
+  it('never takes a problem document for an answer', async () => {
+    vi.useFakeTimers()
+    const answers = [
+      problemResponse(503, 'identity-disabled'),
+      jsonResponse({ status: 'completed', signature: 'sig' }),
+    ]
+    vi.stubGlobal('fetch', vi.fn(async () => answers.shift()!))
+    const controller = new AbortController()
+    const resultP = new SignChannelClient('https://api.soulpass.ai/api')
+      .pollResult('c'.repeat(22), { signal: controller.signal, intervalMs: 1000 })
+    await vi.advanceTimersByTimeAsync(1500)
+    await expect(resultP).resolves.toEqual({ status: 'completed', signature: 'sig' })
+  })
+  it('a 429 waits out retryAfterSec before polling again', async () => {
+    vi.useFakeTimers()
+    const answers = [
+      problemResponse(429, 'rate-limited', { retryAfterSec: 30 }),
+      jsonResponse({ status: 'completed', signature: 'sig' }),
+    ]
+    const fetchMock = vi.fn(async () => answers.shift()!)
+    vi.stubGlobal('fetch', fetchMock)
+    const controller = new AbortController()
+    const resultP = new SignChannelClient('https://api.soulpass.ai/api')
+      .pollResult('c'.repeat(22), { signal: controller.signal, intervalMs: 1000 })
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_500)
+    await expect(resultP).resolves.toEqual({ status: 'completed', signature: 'sig' })
+  })
+  it('a 429 without retryAfterSec still backs off past the interval', async () => {
+    vi.useFakeTimers()
+    const fetchMock = vi.fn(async () => new Response('slow down', { status: 429 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const controller = new AbortController()
+    const resultP = new SignChannelClient('https://api.soulpass.ai/api')
+      .pollResult('c'.repeat(22), { signal: controller.signal, intervalMs: 1000 })
+    resultP.catch(() => {})
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    controller.abort()
+    await expect(resultP).rejects.toMatchObject({ code: 'CANCELLED' })
   })
   it('resolves cancelled as a terminal status (caller maps it to reject)', async () => {
     vi.useFakeTimers()

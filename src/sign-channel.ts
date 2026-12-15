@@ -7,9 +7,8 @@
  * the app can fetch the payload and the SDK can learn the outcome by
  * polling. Whoever answers first wins — see `wallet.ts`.
  *
- * The payload PUT is anonymous by design: third-party productTypes no longer
- * receive an access token at connect time, so the channelId itself is the
- * capability (128-bit CSPRNG). It carries no secrets — a compiled transaction,
+ * The three dApp-side calls are anonymous by design: the channelId itself is
+ * the capability (128-bit CSPRNG). The payload carries no secrets — a compiled transaction,
  * the wallet's identity (state PDA) and the index of the vault it moves; the
  * app derives that vault itself rather than trusting one from the dApp. The
  * server copies the HTTP Origin header into the mailbox as an unverified label
@@ -18,10 +17,14 @@
  * A flow that ends any other way than by the relay's own terminal answer
  * (popup reply, `cancel()`, deadline) cancels the mailbox, so the app can no
  * longer claim a request the dApp has already given up on.
+ *
+ * Wire (matrix-market `edge/mailbox`): success bodies are the bare payload,
+ * failures are RFC 7807 problem documents. The request sends only
+ * `content-type` — every other header would have to pass the anonymous CORS
+ * preflight.
  */
 import { base64urlNoPad } from './encoding'
 import { SoulPassError } from './errors'
-import { RESPONSE_MODE_HEADER, RESPONSE_MODE_HTTP_STATUS_V1 } from './matrix-http'
 import type { SDKSignTransactionMessage } from './types'
 
 const CHANNEL_ID_BYTES = 16
@@ -47,12 +50,10 @@ export function generateChannelId(): string {
  * payload type — one definition means a new SIGN_TRANSACTION field can't
  * reach the popup leg while silently missing the relay leg, and the relay
  * can't accept branded values (StatePda, SoulPassNetwork) the popup rejects —
- * in particular a vault cannot stand in for the wallet identity.
- * `productType` is the only relay-side addition.
+ * in particular a vault cannot stand in for the wallet identity. The server
+ * rejects any key it does not declare, so nothing may be added here.
  */
-export type SignChannelPayloadInput = SDKSignTransactionMessage['payload'] & {
-  productType?: string
-}
+export type SignChannelPayloadInput = SDKSignTransactionMessage['payload']
 
 export interface SignChannelResult {
   status: 'completed' | 'cancelled' | 'error'
@@ -68,6 +69,11 @@ export interface SignChannelResult {
 type SignChannelCancelAnswer = SignChannelResult | { status: 'committed' }
 
 const TERMINAL_STATUSES = new Set(['completed', 'cancelled', 'error'])
+
+/** Fallback wait when a 429 carries no usable `retryAfterSec`. */
+const RATE_LIMITED_FALLBACK_MS = 10_000
+
+const JSON_HEADERS = { 'content-type': 'application/json' } as const
 
 function resultOf(data: SignChannelResult): SignChannelResult {
   const result: SignChannelResult = { status: data.status }
@@ -90,10 +96,7 @@ export class SignChannelClient {
     try {
       const res = await fetch(`${this.apiUrl}${SIGN_CHANNEL_PATH}/payload`, {
         method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          [RESPONSE_MODE_HEADER]: RESPONSE_MODE_HTTP_STATUS_V1,
-        },
+        headers: JSON_HEADERS,
         body: JSON.stringify({ channelId, ...payload }),
       })
       return res.ok
@@ -117,14 +120,11 @@ export class SignChannelClient {
       const res = await fetch(`${this.apiUrl}${SIGN_CHANNEL_PATH}/cancel`, {
         method: 'POST',
         keepalive: true,
-        headers: {
-          'content-type': 'application/json',
-          [RESPONSE_MODE_HEADER]: RESPONSE_MODE_HTTP_STATUS_V1,
-        },
+        headers: JSON_HEADERS,
         body: JSON.stringify({ channelId }),
       })
       if (!res.ok) return null
-      const data = ((await res.json()) as { data?: SignChannelCancelAnswer })?.data
+      const data = (await res.json()) as SignChannelCancelAnswer | null
       if (data?.status === 'committed') return { status: 'committed' }
       return data && TERMINAL_STATUSES.has(data.status) ? resultOf(data) : null
     } catch {
@@ -133,10 +133,10 @@ export class SignChannelClient {
   }
 
   /**
-   * Poll until a terminal status. Transient network errors keep polling;
-   * only an abort stops the loop (rejects with a `CANCELLED` SoulPassError).
-   * Overall timeout is the caller's responsibility — it owns the popup leg
-   * and the deadline.
+   * Poll until a terminal status. Transient network errors and refusals keep
+   * polling — a 429 waits out its `retryAfterSec` first; only an abort stops
+   * the loop (rejects with a `CANCELLED` SoulPassError). Overall timeout is
+   * the caller's responsibility — it owns the popup leg and the deadline.
    */
   async pollResult(
     channelId: string,
@@ -150,21 +150,18 @@ export class SignChannelClient {
       if (opts.signal.aborted) {
         throw new SoulPassError('CANCELLED', 'sign-channel poll aborted')
       }
+      let waitMs = intervalMs
       try {
         // Signal-aware so an abort mid-flight drops the request instead of
         // paying for a round-trip whose answer nobody reads.
-        const res = await fetch(url, {
-          signal: opts.signal,
-          headers: { [RESPONSE_MODE_HEADER]: RESPONSE_MODE_HTTP_STATUS_V1 },
-        })
-        // The backend wraps every response in `{ code, success, data }`; only
-        // `data` is read — the status is carried by `data.status`. A rejected
-        // poll is now a real non-2xx, but the body is still the same envelope
-        // and `data` is simply absent, so the loop keeps waiting rather than
-        // treating a transient refusal as a terminal answer.
-        const body = (await res.json()) as { data?: SignChannelResult }
-        const data = body?.data
-        if (data && TERMINAL_STATUSES.has(data.status)) return resultOf(data)
+        const res = await fetch(url, { signal: opts.signal })
+        if (res.ok) {
+          const data = (await res.json()) as SignChannelResult | null
+          if (data && TERMINAL_STATUSES.has(data.status)) return resultOf(data)
+        } else if (res.status === 429) {
+          waitMs = Math.max(intervalMs, await retryAfterMs(res))
+        }
+        // Any other refusal is a problem document, never an answer: keep waiting.
       } catch {
         // Transient relay/network error — keep polling until abort.
       }
@@ -177,7 +174,7 @@ export class SignChannelClient {
         const timer = setTimeout(() => {
           opts.signal.removeEventListener('abort', onAbort)
           resolve()
-        }, intervalMs)
+        }, waitMs)
         const onAbort = () => {
           clearTimeout(timer)
           resolve()
@@ -186,4 +183,17 @@ export class SignChannelClient {
       })
     }
   }
+}
+
+/**
+ * How long a 429 asks us to wait. Read from the problem document's
+ * `retryAfterSec`, not the `Retry-After` header: a cross-origin page cannot
+ * read a non-safelisted response header unless the server exposes it.
+ */
+async function retryAfterMs(res: Response): Promise<number> {
+  const body = (await res.json().catch(() => null)) as { retryAfterSec?: unknown } | null
+  const seconds = body?.retryAfterSec
+  return typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0
+    ? seconds * 1000
+    : RATE_LIMITED_FALLBACK_MS
 }

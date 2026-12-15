@@ -6,8 +6,24 @@ import { SoulPassWallet } from '../src/wallet'
 export const CHANNEL_ID_CHARS = '[A-Za-z0-9_-]{22,64}'
 export const CHANNEL_ID_RE = new RegExp(`^${CHANNEL_ID_CHARS}$`)
 
-/** The backend wraps every relay response in `{ code, success, data }`. */
+/** A relay (matrix-market) success: the bare payload, no envelope. */
 export function jsonResponse(data: unknown): Response {
+  return new Response(JSON.stringify(data), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+/** A relay refusal: an RFC 7807 problem document (its `status` is a number). */
+export function problemResponse(status: number, code: string, ext: Record<string, unknown> = {}): Response {
+  return new Response(JSON.stringify({ type: 'about:blank', title: 'Error', status, detail: code, instance: '/', code, ...ext }), {
+    status,
+    headers: { 'content-type': 'application/problem+json' },
+  })
+}
+
+/** The payment API (Java matrix-system) wraps every response in `{ code, success, data }`. */
+export function envelopeResponse(data: unknown): Response {
   return new Response(JSON.stringify({ code: 200, success: true, data }), {
     status: 200,
     headers: { 'content-type': 'application/json' },

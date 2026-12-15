@@ -85,28 +85,12 @@ export interface SoulPassWalletConfig {
   /** Override signing page base URL (default: https://soulpass.ai) */
   walletUrl?: string
   /**
-   * Override sign-channel relay API base (default: derived from walletUrl —
+   * Override the soulpass API base (default: derived from walletUrl —
    * `soulpass.ai` → `https://api.soulpass.ai/api`, env-prefixed hosts to
-   * their env api hosts). Only the dual-channel sign flow uses this.
+   * their env api hosts). Used by the dual-channel sign relay and, unless
+   * `paymentApiUrl` is set, the payments client.
    */
   apiUrl?: string
-  /**
-   * Calling product's productType (matches matrix-backend's
-   * `ProductType.getName()`, e.g. `'tens'`, `'siya'`). Forwarded to the
-   * popup so the matrix-user JWT is stored under the *caller's* product
-   * namespace in Redis — not the popup's own (`'soulpass'`).
-   *
-   * **First-party Matrix products: set this** so sessions land in your
-   * canonical namespace (the one your Gateway domain reads and your revoke
-   * flows target).
-   *
-   * **Third-party dApps: omit it.** The popup forwards your (postMessage-
-   * verified) origin instead, and the backend derives an isolated
-   * `ext-{host}` session namespace from it — zero registration, no
-   * collision with first-party sessions. Claiming a first-party name buys
-   * nothing: session forwarding is gated on origin, not on this string.
-   */
-  productType?: string
 }
 
 // --- Wallet State ---
@@ -132,10 +116,13 @@ export interface WalletState {
 // --- Session ---
 
 /**
- * Matrix-user JWT the popup obtained during `/auth/passkey/signin/verify`.
- * Forwarded to dApps so they can address matrix-user APIs on behalf of the
- * signed-in user (NFT discovery via DAS, portfolio reads, etc) without a
- * second round of authentication.
+ * soulpass access token the popup obtained at sign-in, forwarded only to
+ * origins the wallet trusts with it; every other origin gets no session. It lets the dApp call soulpass APIs on behalf of the signed-in
+ * user without a second round of authentication.
+ *
+ * An ES256 JWT, short-lived (minutes). Send it as `Authorization: Bearer
+ * <token>`; a backend that accepts it verifies it against
+ * `GET /api/user/v1/auth/jwks.json`. It carries no per-product namespace.
  *
  * Refresh token is intentionally NOT included: it's long-lived and exposing
  * it cross-origin would let any XSS on the dApp extend the session
@@ -143,7 +130,7 @@ export interface WalletState {
  * `connect()` — one additional passkey tap, bounded blast radius.
  */
 export interface SoulPassSession {
-  /** Matrix-user bearer JWT. Sent raw in `Authorization` header (no prefix). */
+  /** soulpass access token (ES256 JWT), sent as `Authorization: Bearer <token>`. */
   accessToken: string
   /**
    * Seconds until expiry, relative to the moment the popup issued the token.
@@ -170,13 +157,6 @@ export interface SDKConnectMessage {
   id: string
   payload: {
     network: SoulPassNetwork
-    /**
-     * Calling dApp's productType — see {@link SoulPassWalletConfig.productType}.
-     * The popup forwards this verbatim to matrix-user's
-     * `/auth/passkey/signin/verify` request body as `clientProductType`, which
-     * decides the Redis namespace the issued JWT lands in.
-     */
-    productType?: string
   }
 }
 

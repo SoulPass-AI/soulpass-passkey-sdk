@@ -71,21 +71,6 @@ function popupError(payload: PopupErrorMessage['payload']): SoulPassError {
   return new SoulPassError(code, detail)
 }
 
-// Once per page load, not per instance — a dApp that constructs the wallet in
-// a React render path would otherwise spam the console on every re-render.
-let productTypeWarned = false
-function warnIfProductTypeMissing(config: SoulPassWalletConfig): void {
-  if (config.productType || productTypeWarned) return
-  productTypeWarned = true
-  console.warn(
-    '[SoulPass SDK] config.productType is not set. Third-party integrations ' +
-      'can ignore this — your session is automatically scoped to your origin. ' +
-      'First-party Matrix products must set their ProductType name (e.g. ' +
-      "new SoulPassWallet({ productType: 'tens' })) so sessions land in their " +
-      'canonical backend namespace.',
-  )
-}
-
 export class SoulPassWallet {
   private config: Required<Pick<SoulPassWalletConfig, 'network'>> & SoulPassWalletConfig
   private popup: PopupManager
@@ -110,7 +95,6 @@ export class SoulPassWallet {
     const { walletOrigin, apiUrl } = resolveWalletEndpoints(config)
     this.popup = new PopupManager(walletOrigin)
     this.signChannel = new SignChannelClient(apiUrl)
-    warnIfProductTypeMissing(config)
   }
 
   // --- Public state ---
@@ -162,10 +146,7 @@ export class SoulPassWallet {
       session.send({
         type: 'CONNECT',
         id,
-        payload: {
-          network: this.config.network,
-          productType: this.config.productType,
-        },
+        payload: { network: this.config.network },
       })
     })
   }
@@ -713,13 +694,9 @@ export class SoulPassWallet {
     // doesn't exist — no app can ever answer, so skip the poll entirely and
     // let the popup leg or the deadline end the flow.
     void (async () => {
-      const delivered = await this.signChannel.putPayload(channelId, {
-        // `payload` is already normalized by buildSignTxPayload (optional
-        // fields omitted, not undefined) — spread it rather than restating
-        // that policy here.
-        ...payload,
-        productType: this.config.productType,
-      })
+      // `payload` is already normalized by buildSignTxPayload (optional fields
+      // omitted, not undefined) — the relay takes it as is.
+      const delivered = await this.signChannel.putPayload(channelId, payload)
       if (!delivered) return
       if (abort.signal.aborted) {
         void this.signChannel.cancel(channelId)

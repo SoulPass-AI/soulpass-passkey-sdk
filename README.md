@@ -135,7 +135,7 @@ import { SoulPassProvider, useSoulPass } from '@soulpass/passkey-sdk/react'
 
 function App() {
   return (
-    <SoulPassProvider config={{ productType: 'your-product' }}>
+    <SoulPassProvider>
       <Wallet />
     </SoulPassProvider>
   )
@@ -169,7 +169,7 @@ view.
 ```ts
 import { SoulPassWallet } from '@soulpass/passkey-sdk'
 
-const wallet = new SoulPassWallet({ productType: 'your-product' })
+const wallet = new SoulPassWallet()
 
 // In a click handler:
 const { walletAddress, session } = await wallet.connect()
@@ -194,10 +194,6 @@ blocked — the SDK logs a `console.warn` when it catches you doing this.
 
 ```ts
 new SoulPassWallet({
-  productType: 'your-product', // First-party Matrix products: REQUIRED (your
-                               // backend ProductType name). Third-party dApps:
-                               // omit it — your session is automatically
-                               // scoped to your origin, zero registration.
   network: 'mainnet-beta',     // or 'devnet' (default: 'mainnet-beta')
   // walletUrl, apiUrl — advanced overrides, defaults are right (walletUrl
   // must be https; http is accepted only on localhost)
@@ -262,7 +258,7 @@ token.
 ```ts
 import { SoulPassWalletAdapter } from '@soulpass/passkey-sdk/solana-adapter'
 
-const adapter = new SoulPassWalletAdapter({ productType: 'your-product' })
+const adapter = new SoulPassWalletAdapter()
 ```
 
 One intentional difference: `adapter.signTransaction()` **throws**. SoulPass

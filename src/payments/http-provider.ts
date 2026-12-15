@@ -1,8 +1,3 @@
-// Response Standard v1: the server projects each business code to a semantic
-// HTTP status, which is what makes `retryable` an answer rather than a guess.
-// The body is unchanged either way, so nothing below may stop parsing it: a
-// v1 error response still carries the merchant-facing message.
-import { RESPONSE_MODE_HEADER, RESPONSE_MODE_HTTP_STATUS_V1 } from '../matrix-http'
 import { PaymentError } from './errors'
 import type {
   CompletePaymentInput,
@@ -16,6 +11,18 @@ import type {
   PreparePaymentInput,
   RetrievedPaymentIntent,
 } from './types'
+
+/**
+ * Matrix HTTP Response Standard v1 opt-in (matrix-backend
+ * `docs/specs/http-response-standard-v1.md`): the server projects each
+ * business code to a semantic HTTP status, which is what makes `retryable` an
+ * answer rather than a guess. The body is unchanged either way, so nothing
+ * below may stop parsing it: a v1 error response still carries the
+ * merchant-facing message. PaymentIntent lives in Java matrix-system; the
+ * soulpass relay (matrix-market) has no envelope and no such header.
+ */
+const RESPONSE_MODE_HEADER = 'X-Matrix-Response-Mode'
+const RESPONSE_MODE_HTTP_STATUS_V1 = 'http-status-v1'
 
 interface ResponseEnvelope<T> {
   code: number
