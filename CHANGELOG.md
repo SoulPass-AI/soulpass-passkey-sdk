@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.13.0 — 2026-12-16（relay 切到 matrix-market 新 wire；删除 productType）
+
+破坏性变更，不保留旧形态。
+
+- **必须与后端切换（matrix-market 接管 `/api/user/v1/**`）同步上线**：0.13.0 只认新 wire，连 Java 后端时 relay
+  读不到结果；0.12.0 及更早的版本连新后端会失败——切换时 CORS 不放行 `X-Matrix-Response-Mode`，旧版的
+  relay 请求过不了预检，只剩弹窗这条腿（app 接管的签名请求领取不到）。旧版不能留在线上。
+- **dual-channel relay 用新 wire**：成功体是裸 payload，错误是 RFC 7807 problem 文档。
+  - 轮询只在 2xx 时读结果；problem 文档（自带数字 `status`）一律不当作回答。
+  - 轮询遇到 429 按 problem 的 `retryAfterSec` 退避（跨源读不到未暴露的 `Retry-After` 头），没有就等 10 s。
+  - 请求只带 `content-type`，不再发 `X-Matrix-Response-Mode`。
+  - payload 只带后端声明的字段：多一个键后端回 400，relay 腿会静默失效。
+- **删除 `SoulPassWalletConfig.productType`**：它唯一的作用是决定转发出去的 JWT 落进 matrix-user 的哪个命名空间。
+  新后端只有一套身份、没有命名空间，signin 也不再收 `clientProductType` / `clientOrigin`；会话是否转发只看
+  弹窗验证过的 origin。随之删除：CONNECT 载荷里的 `productType`、未配置 productType 的 console 警告；
+  `SoulPassProvider` 默认 sessionStorage key 改为 `soulpass:connection`（不再按 productType 分）。
+- **`SoulPassSession.accessToken` 的文档改为现在的 token**：短时效 ES256 JWT，以 `Authorization: Bearer <token>`
+  发送，用 `GET /api/user/v1/auth/jwks.json` 验签；不带产品命名空间，也没有 refresh。
+- payments（PaymentIntent，仍在 Java matrix-system）不变，`X-Matrix-Response-Mode` 只在 payments provider 里保留。
+
 ## 0.12.0 — 2026-12-03（optimizeV1Transaction 可加固定 CU 余量）
 
 - **`optimizeV1Transaction` 的 options 新增 `computeUnitHeadroom`**（`resourcesFromSimulation` 第三个参数）：
