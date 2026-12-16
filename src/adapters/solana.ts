@@ -15,7 +15,6 @@ import { SolanaTransaction, normalizeDappTransaction } from '../solana-transacti
 import { SoulPassWallet } from '../wallet'
 import type {
   SoulPassWalletConfig,
-  SoulPassSession,
   SignTransactionSession,
   SignMessageSession,
   BatchSignTransactionSession,
@@ -66,27 +65,6 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
       this._accountAddress = null
       this.emit('disconnect')
     })
-
-    // Forward matrix-user session so dApps can subscribe via the adapter
-    // rather than reaching into the inner wallet. Cast is needed because
-    // `BaseMessageSignerWalletAdapter.emit` types are closed to the base
-    // event set.
-    this.wallet.on('session', (session: SoulPassSession) => {
-      ;(this as unknown as {
-        emit: (event: 'soulpass-session', session: SoulPassSession) => void
-      }).emit('soulpass-session', session)
-    })
-  }
-
-  /**
-   * Matrix-user JWT obtained during the passkey signin popup. Null when
-   * disconnected, and for an origin the wallet does not forward its session
-   * to (only first-party and registered origins get one).
-   * Read after `connect()` resolves, or subscribe to the
-   * `'soulpass-session'` event to be notified on each connection.
-   */
-  get session(): SoulPassSession | null {
-    return this.wallet.session
   }
 
   /**
@@ -167,7 +145,7 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
    * Trust boundary: `state` may come from sessionStorage (XSS-tamperable)
    * or dApp user input. The core `SoulPassWallet.restoreSession` validates
    * it (canonical base58, publicKey === walletAddress, walletAddress is the
-   * main vault of accountAddress, unexpired session) and throws before any
+   * main vault of accountAddress) and throws before any
    * state changes; the same `validateVaultPda` / `validateStatePda` are
    * exported so dApps can validate at their own persistence boundary too.
    */
@@ -175,7 +153,6 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
     publicKey: VaultPda
     walletAddress: VaultPda
     accountAddress: StatePda
-    session: SoulPassSession | null
   }): void {
     this.wallet.restoreSession(state)
     this._publicKey = new PublicKey(state.walletAddress)

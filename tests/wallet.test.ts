@@ -595,52 +595,29 @@ describe('SoulPassWallet', () => {
 
     it('rejects malformed base58, a publicKey mismatch, and a vault that is not the state PDA\'s main vault', () => {
       const w = new SoulPassWallet()
-      const forged = { ...base, publicKey: TEST_STATE, walletAddress: TEST_STATE, accountAddress: TEST_VAULT, session: null } as any
+      const forged = { ...base, publicKey: TEST_STATE, walletAddress: TEST_STATE, accountAddress: TEST_VAULT } as any
       expect(() => w.restoreSession(forged)).toThrow(/not the main vault of accountAddress/)
-      expect(() => w.restoreSession({ ...base, walletAddress: 'not-base58!', session: null } as any)).toThrow()
-      expect(() => w.restoreSession({ ...base, accountAddress: 'abc', session: null } as any)).toThrow(RangeError)
-      expect(() => w.restoreSession({ ...base, publicKey: TEST_STATE, session: null } as any)).toThrow(TypeError)
-      expect(() => w.restoreSession({ ...base, accountAddress: TEST_VAULT, session: null } as any)).toThrow(TypeError)
+      expect(() => w.restoreSession({ ...base, walletAddress: 'not-base58!' } as any)).toThrow()
+      expect(() => w.restoreSession({ ...base, accountAddress: 'abc' } as any)).toThrow(RangeError)
+      expect(() => w.restoreSession({ ...base, publicKey: TEST_STATE } as any)).toThrow(TypeError)
+      expect(() => w.restoreSession({ ...base, accountAddress: TEST_VAULT } as any)).toThrow(TypeError)
       expect(w.connected).toBe(false)
     })
 
-    it('keeps an unexpired session and drops an expired or undatable one', () => {
-      const live = new SoulPassWallet()
-      live.restoreSession({ ...base, session: { accessToken: 't', expiresAt: Date.now() + 60_000 } } as any)
-      expect(live.session?.accessToken).toBe('t')
-
-      for (const session of [
-        { accessToken: 't', expiresAt: Date.now() - 1 },
-        { accessToken: 't', expiresIn: 3600 },
-        { accessToken: '', expiresAt: Date.now() + 60_000 },
-      ]) {
-        const w = new SoulPassWallet()
-        w.restoreSession({ ...base, session } as any)
-        expect(w.connected).toBe(true)
-        expect(w.session).toBeNull()
-      }
-    })
-
-    it('connect() stamps an absolute expiresAt from the relative expiresIn', async () => {
+    it('what connect() resolves with restores after a reload — the two addresses, no credential', async () => {
       const w = new SoulPassWallet({ network: 'devnet' })
       const { getOnMessage } = setupPopupSpies(w)
-      const before = Date.now()
       const promise = w.connect()
       getOnMessage()?.({ type: 'READY' })
       const id = (vi.mocked(w['popup'].send).mock.calls[0][0] as { id: string }).id
-      getOnMessage()?.({
-        type: 'CONNECT_SUCCESS',
-        id,
-        payload: { ...base, session: { accessToken: 'jwt', expiresIn: 600 } },
-      })
+      getOnMessage()?.({ type: 'CONNECT_SUCCESS', id, payload: base })
       const result = await promise
-      expect(result.session?.expiresAt).toBeGreaterThanOrEqual(before + 600_000)
-      expect(w.session).toEqual(result.session)
+      expect(result).toEqual(base)
 
-      // What a dApp persists from connect() can be restored after a reload.
       const reloaded = new SoulPassWallet()
-      reloaded.restoreSession({ ...result, session: result.session ?? null })
-      expect(reloaded.session?.accessToken).toBe('jwt')
+      reloaded.restoreSession(result)
+      expect(reloaded.connected).toBe(true)
+      expect(reloaded.walletAddress).toBe(TEST_VAULT)
     })
   })
 })

@@ -9,7 +9,6 @@ import type {
   PopupConnectSuccessMessage,
   PopupMessage,
   PopupErrorMessage,
-  SoulPassSession,
   SDKMessage,
   SDKSignTransactionMessage,
   SDKSignMessageMessage,
@@ -34,7 +33,7 @@ import type {
 
 type ConnectResult = PopupConnectSuccessMessage['payload']
 
-type EventType = 'connect' | 'disconnect' | 'accountChanged' | 'session'
+type EventType = 'connect' | 'disconnect' | 'accountChanged'
 type EventHandler = (...args: any[]) => void
 
 /** One unresolved request/response leg on an open popup session. */
@@ -85,7 +84,6 @@ export class SoulPassWallet {
   // without the other.
   private _walletAddress: VaultPda | null = null
   private _accountAddress: StatePda | null = null
-  private _session: SoulPassSession | null = null
 
   constructor(config: SoulPassWalletConfig = {}) {
     this.config = {
@@ -110,12 +108,6 @@ export class SoulPassWallet {
    * derivation; **never the same as `walletAddress`** (vault PDA).
    */
   get accountAddress(): StatePda | null { return this._accountAddress }
-  /**
-   * The matrix-user JWT the popup obtained during signin. `null` before
-   * `connect()` resolves, and for an origin the wallet does not forward its
-   * session to (only first-party and registered origins get one).
-   */
-  get session(): SoulPassSession | null { return this._session }
 
   // --- Public methods ---
 
@@ -441,36 +433,30 @@ export class SoulPassWallet {
     this._connected = false
     this._walletAddress = null
     this._accountAddress = null
-    this._session = null
     this.popup.close()
     this.emit('disconnect')
   }
 
   /**
    * Re-prime in-memory state from a previously-persisted `connect()` payload.
-   * Use after a page reload where the dApp held on to the addresses + JWT
+   * Use after a page reload where the dApp held on to the addresses
    * (e.g. in sessionStorage) but the SDK has lost its runtime state — call
    * before any `beginSign*()` so it passes `assertConnected()` without
    * re-running WebAuthn.
    *
-   * Silent: does NOT emit `connect` / `session`. Those fire on fresh popup
-   * auth only; subscribers wired to re-init UI on `connect` should not run
+   * Silent: does NOT emit `connect`. It fires on fresh popup auth only; subscribers wired to re-init UI on `connect` should not run
    * again on a session restore.
    *
    * Persisted state is untrusted input (anything with script access to the
    * page can rewrite sessionStorage), so it is validated before it can reach
    * a popup: both addresses must be canonical 32-byte base58, `publicKey`
    * must equal `walletAddress`, and `walletAddress` must be the main vault of
-   * `accountAddress` — throws `TypeError`/`RangeError` otherwise. The session
-   * is restored only while its absolute `expiresAt` is in the future; an
-   * expired or undatable session is dropped (addresses still restore) and
-   * {@link session} reads `null` — re-run `connect()` for a fresh token.
+   * `accountAddress` — throws `TypeError`/`RangeError` otherwise.
    */
   restoreSession(state: {
     publicKey: VaultPda
     walletAddress: VaultPda
     accountAddress: StatePda
-    session: SoulPassSession | null
   }): void {
     if (state === null || typeof state !== 'object') {
       throw new TypeError('restoreSession: state must be an object')
@@ -487,7 +473,6 @@ export class SoulPassWallet {
     this._connected = true
     this._walletAddress = walletAddress
     this._accountAddress = accountAddress
-    this._session = liveSession(state.session)
   }
 
   // --- Events ---
@@ -504,20 +489,11 @@ export class SoulPassWallet {
   // --- Internal ---
 
   private handleConnectSuccess(payload: ConnectResult): ConnectResult {
-    // `expiresIn` is relative to now; stamp the absolute deadline once, here,
-    // so whatever the dApp persists can still be judged after a reload.
-    const session = payload.session ? stampExpiry(payload.session) : undefined
-    const result = session ? { ...payload, session } : payload
     this._connected = true
     this._walletAddress = payload.walletAddress
     this._accountAddress = payload.accountAddress
-    this._session = session ?? null
     this.emit('connect', payload.walletAddress)
-    // Separate event so session subscribers don't have to poll the getter
-    // or race the 'connect' event. Fired only when the wallet forwarded a
-    // session — an origin it does not forward to gets 'connect' alone.
-    if (session) this.emit('session', session)
-    return result
+    return payload
   }
 
   private assertConnected(): void {
@@ -761,19 +737,3 @@ function outcomeOf(result: SignChannelResult): { result: { signature: string } }
   return { error: new SoulPassError('SIGN_FAILED', result.message ?? 'app signer failed') }
 }
 
-function stampExpiry(session: SoulPassSession): SoulPassSession {
-  const { expiresIn } = session
-  if (typeof expiresIn !== 'number' || !Number.isFinite(expiresIn) || expiresIn <= 0) {
-    return session
-  }
-  return { ...session, expiresAt: Date.now() + expiresIn * 1000 }
-}
-
-/** The session if it is well-formed and provably unexpired, else null. */
-function liveSession(session: SoulPassSession | null | undefined): SoulPassSession | null {
-  if (!session || typeof session !== 'object') return null
-  if (typeof session.accessToken !== 'string' || session.accessToken.length === 0) return null
-  const { expiresAt } = session
-  if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) return null
-  return expiresAt > Date.now() ? session : null
-}

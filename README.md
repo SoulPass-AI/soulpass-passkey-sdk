@@ -172,7 +172,7 @@ import { SoulPassWallet } from '@soulpass/passkey-sdk'
 const wallet = new SoulPassWallet()
 
 // In a click handler:
-const { walletAddress, session } = await wallet.connect()
+const { walletAddress } = await wallet.connect()
 
 // Later, in another click handler:
 const signSession = wallet.beginSignTransaction()   // ① sync — keeps the popup
@@ -242,16 +242,13 @@ sessionStorage.setItem('sp', JSON.stringify(await wallet.connect()))
 
 // On page load:
 const saved = sessionStorage.getItem('sp')
-if (saved) wallet.restoreSession({ session: null, ...JSON.parse(saved) })
+if (saved) wallet.restoreSession(JSON.parse(saved))
 ```
 
 `restoreSession` is silent (no events, no passkey tap). The stored value is
-addresses plus a short-lived JWT — never key material. Because storage is
+the two addresses — never key material or a credential. Because storage is
 untrusted, `restoreSession` validates both addresses (canonical base58, the
-vault is the state PDA's main vault) and throws on tampering; it restores the JWT only while the
-absolute `session.expiresAt` that `connect()` stamps is still in the future —
-otherwise `wallet.session` is `null` and you re-run `connect()` for a new
-token.
+vault is the state PDA's main vault) and throws on tampering.
 
 ## Using with @solana/wallet-adapter
 

@@ -6,7 +6,7 @@ import { SoulPassProvider, useSoulPass, type SoulPassContextValue } from '../src
 import { SoulPassWallet } from '../src/wallet'
 import { TEST_STATE as STATE, TEST_VAULT as VAULT } from './helpers'
 
-// The provider's contract: one wallet instance, session persisted to
+// The provider's contract: one wallet instance, connection persisted to
 // sessionStorage, silently restored on reload, cleared on disconnect —
 // and beginSign* passed through synchronously (no async wrapper that
 // would burn transient user activation).
@@ -70,14 +70,8 @@ describe('SoulPassProvider', () => {
         publicKey: VAULT,
         walletAddress: VAULT,
         accountAddress: STATE,
-        session: { accessToken: 'jwt-abc', expiresAt: LATER() },
-      } as any)
-      return {
-        publicKey: VAULT,
-        walletAddress: VAULT,
-        accountAddress: STATE,
-        session: { accessToken: 'jwt-abc' },
-      } as any
+      })
+      return { publicKey: VAULT, walletAddress: VAULT, accountAddress: STATE }
     })
 
     await act(async () => {
@@ -87,23 +81,13 @@ describe('SoulPassProvider', () => {
     expect(latest!.connected).toBe(true)
     expect(latest!.walletAddress).toBe(VAULT)
     expect(latest!.accountAddress).toBe(STATE)
-    expect(latest!.session?.accessToken).toBe('jwt-abc')
-    expect(JSON.parse(sessionStorage.getItem(KEY)!)).toMatchObject({
-      walletAddress: VAULT,
-      accountAddress: STATE,
-      session: { accessToken: 'jwt-abc' },
-    })
+    expect(JSON.parse(sessionStorage.getItem(KEY)!)).toEqual({ publicKey: VAULT, walletAddress: VAULT, accountAddress: STATE })
   })
 
   it('restores a persisted connection on mount without re-running WebAuthn', () => {
     sessionStorage.setItem(
       KEY,
-      JSON.stringify({
-        publicKey: VAULT,
-        walletAddress: VAULT,
-        accountAddress: STATE,
-        session: { accessToken: 'jwt-restored', expiresAt: LATER() },
-      }),
+      JSON.stringify({ publicKey: VAULT, walletAddress: VAULT, accountAddress: STATE }),
     )
     render(
       <SoulPassProvider>
@@ -112,19 +96,14 @@ describe('SoulPassProvider', () => {
     )
     expect(latest!.connected).toBe(true)
     expect(latest!.walletAddress).toBe(VAULT)
-    expect(latest!.session?.accessToken).toBe('jwt-restored')
     // The inner wallet must be primed too, so beginSign* passes assertConnected.
     expect(latest!.wallet.connected).toBe(true)
   })
 
-  it.each([
-    ['expired', { accessToken: 'jwt-old', expiresAt: 1 }],
-    // Persisted by an older SDK: a relative lifetime cannot be judged after reload.
-    ['undatable', { accessToken: 'jwt-old', expiresIn: 3600 }],
-  ])('restores addresses but drops an %s session', (_label, session) => {
+  it('a connection an older SDK persisted with a forwarded token restores its addresses and drops the token', () => {
     sessionStorage.setItem(
       KEY,
-      JSON.stringify({ publicKey: VAULT, walletAddress: VAULT, accountAddress: STATE, session }),
+      JSON.stringify({ publicKey: VAULT, walletAddress: VAULT, accountAddress: STATE, session: { accessToken: 'jwt-old', expiresAt: LATER() } }),
     )
     render(
       <SoulPassProvider>
@@ -132,9 +111,7 @@ describe('SoulPassProvider', () => {
       </SoulPassProvider>,
     )
     expect(latest!.connected).toBe(true)
-    expect(latest!.session).toBeNull()
-    expect(latest!.wallet.session).toBeNull()
-    expect(JSON.parse(sessionStorage.getItem(KEY)!).session).toBeNull()
+    expect(JSON.parse(sessionStorage.getItem(KEY)!)).toEqual({ publicKey: VAULT, walletAddress: VAULT, accountAddress: STATE })
   })
 
   it('rejects persisted addresses that are not canonical base58 keys', () => {
@@ -144,7 +121,6 @@ describe('SoulPassProvider', () => {
         publicKey: '7xKXjJ8x9kN3mNpQrStuvWxY1zZ2aAbBcCdDeEfFgG',
         walletAddress: '7xKXjJ8x9kN3mNpQrStuvWxY1zZ2aAbBcCdDeEfFgG',
         accountAddress: STATE,
-        session: null,
       }),
     )
     render(
@@ -163,7 +139,6 @@ describe('SoulPassProvider', () => {
         publicKey: 'EvILAddressvILAddressvILAddressvILAddress11',
         walletAddress: VAULT,
         accountAddress: STATE,
-        session: null,
       }),
     )
     render(
@@ -193,7 +168,6 @@ describe('SoulPassProvider', () => {
         publicKey: VAULT,
         walletAddress: VAULT,
         accountAddress: STATE,
-        session: null,
       }),
     )
     render(
@@ -232,7 +206,6 @@ describe('SoulPassProvider', () => {
         publicKey: VAULT,
         walletAddress: VAULT,
         accountAddress: STATE,
-        session: null,
       }),
     )
     render(

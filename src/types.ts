@@ -113,39 +113,6 @@ export interface WalletState {
   accountAddress: StatePda | null
 }
 
-// --- Session ---
-
-/**
- * soulpass access token the popup obtained at sign-in, forwarded only to
- * origins the wallet trusts with it; every other origin gets no session. It lets the dApp call soulpass APIs on behalf of the signed-in
- * user without a second round of authentication.
- *
- * An ES256 JWT, short-lived (minutes). Send it as `Authorization: Bearer
- * <token>`; a backend that accepts it verifies it against
- * `GET /api/user/v1/auth/jwks.json`. It carries no per-product namespace.
- *
- * Refresh token is intentionally NOT included: it's long-lived and exposing
- * it cross-origin would let any XSS on the dApp extend the session
- * indefinitely. When the access token expires the dApp should re-invoke
- * `connect()` — one additional passkey tap, bounded blast radius.
- */
-export interface SoulPassSession {
-  /** soulpass access token (ES256 JWT), sent as `Authorization: Bearer <token>`. */
-  accessToken: string
-  /**
-   * Seconds until expiry, relative to the moment the popup issued the token.
-   * Meaningless once persisted — use {@link expiresAt}.
-   */
-  expiresIn?: number
-  /**
-   * Absolute expiry in ms since the epoch, stamped by the SDK when
-   * `connect()` receives the session (`Date.now() + expiresIn * 1000`).
-   * `restoreSession()` drops a session that is past it — or that lacks it,
-   * since a relative lifetime alone cannot be judged after a reload.
-   */
-  expiresAt?: number
-}
-
 // --- postMessage Protocol: SDK → Popup ---
 
 /** Derived from the {@link SDKMessage} union — a new message variant can't
@@ -323,12 +290,6 @@ export interface PopupConnectSuccessMessage {
      * `walletAddress` (vault PDA) from being substituted here in caller code.
      */
     accountAddress: StatePda
-    /**
-     * The matrix-user session. Present only for an origin the wallet
-     * forwards its session to (first-party and registered origins); every
-     * other dApp gets the addresses alone.
-     */
-    session?: SoulPassSession
   }
 }
 

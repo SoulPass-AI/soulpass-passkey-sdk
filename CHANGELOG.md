@@ -13,11 +13,13 @@
   - 请求只带 `content-type`，不再发 `X-Matrix-Response-Mode`。
   - payload 只带后端声明的字段：多一个键后端回 400，relay 腿会静默失效。
 - **删除 `SoulPassWalletConfig.productType`**：它唯一的作用是决定转发出去的 JWT 落进 matrix-user 的哪个命名空间。
-  新后端只有一套身份、没有命名空间，signin 也不再收 `clientProductType` / `clientOrigin`；会话是否转发只看
-  弹窗验证过的 origin。随之删除：CONNECT 载荷里的 `productType`、未配置 productType 的 console 警告；
-  `SoulPassProvider` 默认 sessionStorage key 改为 `soulpass:connection`（不再按 productType 分）。
-- **`SoulPassSession.accessToken` 的文档改为现在的 token**：短时效 ES256 JWT，以 `Authorization: Bearer <token>`
-  发送，用 `GET /api/user/v1/auth/jwks.json` 验签；不带产品命名空间，也没有 refresh。
+  新后端只有一套身份、没有命名空间，signin 也不再收 `clientProductType` / `clientOrigin`。随之删除：CONNECT
+  载荷里的 `productType`、未配置 productType 的 console 警告；`SoulPassProvider` 默认 sessionStorage key 改为
+  `soulpass:connection`（不再按 productType 分）。
+- **删除会话转发**：`SoulPassSession` 类型、`wallet.session` / adapter 的 `session` getter、`'session'` 与
+  `'soulpass-session'` 事件、`useSoulPass().session`、`ConnectResult.session`、`restoreSession` 的 `session` 字段。
+  弹窗不再在 CONNECT_SUCCESS 里转发 access token（soulpass-ai 6c6642f2）：新 token 15 分钟、没有 refresh，
+  唯一的消费者 tens.gg 不随这次迁移。`restoreSession` 只恢复两个地址。
 - payments（PaymentIntent，仍在 Java matrix-system）不变，`X-Matrix-Response-Mode` 只在 payments provider 里保留。
 
 ## 0.12.0 — 2026-12-03（optimizeV1Transaction 可加固定 CU 余量）

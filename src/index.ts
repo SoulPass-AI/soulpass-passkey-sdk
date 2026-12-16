@@ -15,7 +15,6 @@ export type {
   SoulPassWalletConfig,
   SoulPassNetwork,
   WalletState,
-  SoulPassSession,
   SignTransactionSession,
   SignMessageSession,
   BatchSignTransactionSession,

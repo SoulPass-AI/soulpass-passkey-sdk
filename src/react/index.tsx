@@ -26,7 +26,6 @@ import type {
   BatchSignTransactionSession,
   SignMessageSession,
   SignTransactionSession,
-  SoulPassSession,
   SoulPassWalletConfig,
   StatePda,
   VaultPda,
@@ -37,7 +36,6 @@ interface PersistedConnection {
   publicKey: VaultPda
   walletAddress: VaultPda
   accountAddress: StatePda
-  session: SoulPassSession | null
 }
 
 export interface SoulPassContextValue {
@@ -49,8 +47,6 @@ export interface SoulPassContextValue {
   walletAddress: VaultPda | null
   /** MachineWallet state PDA — only needed for advanced flows (see ARCHITECTURE.md). */
   accountAddress: StatePda | null
-  /** Matrix-user JWT from the signin popup, when the popup forwarded one. */
-  session: SoulPassSession | null
   /** Last connect() failure, cleared on the next attempt. */
   error: Error | null
   /** Open the connect popup. Call from a click handler. */
@@ -81,7 +77,7 @@ export interface SoulPassProviderProps {
 function readPersisted(key: string): PersistedConnection | null {
   try {
     const raw = sessionStorage.getItem(key)
-    // Shape and expiry are checked once, by wallet.restoreSession.
+    // Shape is checked once, by wallet.restoreSession.
     return raw ? (JSON.parse(raw) as PersistedConnection) : null
   } catch {
     // Corrupt JSON / storage blocked — treat as signed-out, never throw
@@ -114,8 +110,8 @@ export function SoulPassProvider({
 
   const key = storageKey ?? 'soulpass:connection'
 
-  // One state slot for the whole connection — `connected` and the address /
-  // session fields are all views of it, so the pieces can't drift apart and
+  // One state slot for the whole connection — `connected` and the address
+  // fields are all views of it, so the pieces can't drift apart and
   // every write point is a single setConnection call.
   const [connection, setConnection] = useState<PersistedConnection | null>(null)
   const [connecting, setConnecting] = useState(false)
@@ -130,21 +126,19 @@ export function SoulPassProvider({
     const saved = readPersisted(key)
     if (!saved) return
     try {
-      // Validates addresses and drops an expired/undatable session.
       wallet.restoreSession(saved)
     } catch {
       sessionStorage.removeItem(key)
       return
     }
-    // Read back what the wallet accepted — not `saved` — so a dropped
-    // session is not resurrected in React state or left in storage.
+    // What the wallet validated, not `saved`: stored JSON is untrusted, and one written by an older SDK still
+    // holds a forwarded token, which this rewrite drops.
     const restored: PersistedConnection = {
       publicKey: wallet.walletAddress!,
       walletAddress: wallet.walletAddress!,
       accountAddress: wallet.accountAddress!,
-      session: wallet.session,
     }
-    if (restored.session === null && saved.session !== null) writePersisted(key, restored)
+    writePersisted(key, restored)
     setConnection(restored)
   }, [])
 
@@ -167,7 +161,6 @@ export function SoulPassProvider({
         publicKey: result.publicKey,
         walletAddress: result.walletAddress,
         accountAddress: result.accountAddress,
-        session: result.session ?? null,
       }
       setConnection(next)
       if (persist && typeof window !== 'undefined') writePersisted(key, next)
@@ -204,7 +197,6 @@ export function SoulPassProvider({
       connecting,
       walletAddress: connection?.walletAddress ?? null,
       accountAddress: connection?.accountAddress ?? null,
-      session: connection?.session ?? null,
       error,
       connect,
       disconnect,
