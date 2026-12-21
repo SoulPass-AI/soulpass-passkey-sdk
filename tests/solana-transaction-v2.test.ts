@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { ed25519 } from '@noble/curves/ed25519'
-import { Connection, Keypair, PublicKey, SystemProgram } from '@solana/web3.js'
+import { Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction } from '@solana/web3.js'
 import golden from './fixtures/solana-v2-ml-dsa-44-tx.json'
 import {
-  compileV1Transaction, optimizeV1Transaction, SOLANA_SIMULATION_RESOURCES, SolanaTransaction, solanaTypedSignerAddress,
+  compileV2Transaction, optimizeV1Transaction, SOLANA_SIMULATION_RESOURCES, SolanaTransaction, SolanaTransactionCapacityError, solanaTypedSignerAddress,
   type SolanaTypedSigner,
 } from '../src/solana-transaction'
 
@@ -14,14 +14,12 @@ const typed = SolanaTransaction.deserialize(bytesOf(golden.transactions[0].trans
 
 /** What a client hands the sponsor: the typed signer has signed, the Ed25519 fee payer has not. */
 function sponsored(signer: SolanaTypedSigner = typed, signatureByte = 7): Uint8Array {
-  const v1 = compileV1Transaction({
-    payerKey: sponsor.publicKey, recentBlockhash: new PublicKey(new Uint8Array(32).fill(3)).toBase58(), config: SOLANA_SIMULATION_RESOURCES,
+  const tx = compileV2Transaction({
+    payerKey: sponsor.publicKey, recentBlockhash: new PublicKey(new Uint8Array(32).fill(3)).toBase58(), config: SOLANA_SIMULATION_RESOURCES, typedSigners: [signer],
     instructions: [SystemProgram.transfer({ fromPubkey: solanaTypedSignerAddress(signer), toPubkey: sponsor.publicKey, lamports: 1n })],
-  }).message.serialize()
-  v1[0] = 0x82
-  return Uint8Array.from(Buffer.concat([
-    v1, Buffer.alloc(65), Buffer.from([1, signer.bump]), signer.publicKey, Buffer.alloc(2420, signatureByte),
-  ]))
+  })
+  tx.addTypedSignature({ publicKey: signer.publicKey, signature: new Uint8Array(2420).fill(signatureByte) })
+  return tx.serialize()
 }
 
 describe('v2 transactions (SIMD-0759)', () => {
@@ -31,6 +29,28 @@ describe('v2 transactions (SIMD-0759)', () => {
     expect(tx.serialize()).toEqual(bytesOf(transaction))
     expect(solanaTypedSignerAddress(tx.typedSigners[0]!).equals(tx.message.staticAccountKeys[0])).toBe(true)
     expect(tx.id()).toBe(id)
+  })
+
+  it.each(golden.transactions)('$name: compiles to the bytes of the shared vector from its instructions', ({ transaction }) => {
+    const signed = SolanaTransaction.deserialize(bytesOf(transaction))
+    const typedSigners = signed.typedSigners.filter(signer => signer !== null)
+    const tx = compileV2Transaction({
+      payerKey: signed.message.staticAccountKeys[0], recentBlockhash: signed.message.recentBlockhash,
+      instructions: signed.message.instructions(), config: signed.message.config, typedSigners,
+    })
+    signed.typedSigners.forEach((signer, i) => { if (signer) tx.addTypedSignature({ publicKey: signer.publicKey, signature: signed.signatures[i] }) })
+    expect(tx.serialize()).toEqual(bytesOf(transaction))
+  })
+
+  it('refuses a typed signer no instruction names, and a typed signature of another key or length', () => {
+    const args = {
+      payerKey: sponsor.publicKey, recentBlockhash: new PublicKey(new Uint8Array(32).fill(3)).toBase58(), config: SOLANA_SIMULATION_RESOURCES, typedSigners: [typed],
+      instructions: [SystemProgram.transfer({ fromPubkey: sponsor.publicKey, toPubkey: sponsor.publicKey, lamports: 1n })],
+    }
+    expect(() => compileV2Transaction(args)).toThrow('typed signer')
+    const tx = SolanaTransaction.deserialize(sponsored())
+    expect(() => tx.addTypedSignature({ publicKey: new Uint8Array(1312), signature: new Uint8Array(2420) })).toThrow('typed signature')
+    expect(() => tx.addTypedSignature({ publicKey: typed.publicKey, signature: new Uint8Array(64) })).toThrow('typed signature')
   })
 
   it('the fee payer signs beside a typed signer: over the v2 message, leaving the ID and the other signature alone', () => {
@@ -61,24 +81,14 @@ describe('v2 transactions (SIMD-0759)', () => {
 
   it('takes 8192 bytes and not one more', () => {
     const at = (size: number) => {
-      const build = (n: number) => {
-        const m = compileV1Transaction({
-          payerKey: solanaTypedSignerAddress(typed), recentBlockhash: new PublicKey(new Uint8Array(32).fill(3)).toBase58(), config: SOLANA_SIMULATION_RESOURCES,
-          instructions: Array.from({ length: 2 }, (_, i) => ({ programId: SystemProgram.programId, keys: [], data: Buffer.alloc(i ? n : 0) })),
-        }).message.serialize()
-        m[0] = 0x82
-        return Uint8Array.from(Buffer.concat([m, Buffer.from([1, typed.bump]), typed.publicKey, Buffer.alloc(2420)]))
-      }
-      // The v1 compiler caps the message, so the last instruction's data is grown on the wire.
-      const base = build(0)
-      const extra = size - base.length
-      const messageLength = base.length - 3734
-      const grown = Buffer.concat([base.subarray(0, messageLength), Buffer.alloc(extra), base.subarray(messageLength)])
-      grown.writeUInt16LE(extra, messageLength - 2)
-      return Uint8Array.from(grown)
+      const build = (n: number) => compileV2Transaction({
+        payerKey: solanaTypedSignerAddress(typed), recentBlockhash: new PublicKey(new Uint8Array(32).fill(3)).toBase58(), config: SOLANA_SIMULATION_RESOURCES, typedSigners: [typed],
+        instructions: [new TransactionInstruction({ programId: SystemProgram.programId, keys: [], data: Buffer.alloc(n) })],
+      }).serialize()
+      return build(size - build(0).length)
     }
     expect(SolanaTransaction.deserialize(at(8192)).serialize()).toHaveLength(8192)
-    expect(() => SolanaTransaction.deserialize(at(8193))).toThrow('8192')
+    expect(() => at(8193)).toThrow(SolanaTransactionCapacityError)
   })
 
   it('is never recompiled as v1 by the resource optimizer', async () => {

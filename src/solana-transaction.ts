@@ -396,7 +396,16 @@ export class SolanaTransaction {
   private validateSignatures(): void {
     if (this.signatures.length !== this.message.header.numRequiredSignatures || this.signatures.some((sig, i) => sig.length !== this.signatureLength(i))) throw new Error('Invalid transaction signatures')
   }
-  /** An Ed25519 signer's signature. A typed signer's is set where its key is; this SDK does not verify ML-DSA. */
+  /**
+   * A typed signer's ML-DSA-44 signature. Only its length is checked, as this SDK has no ML-DSA verifier: a wrong one
+   * is refused by the cluster (or a simulation with `sigVerify`).
+   */
+  addTypedSignature({ publicKey, signature }: { publicKey: Uint8Array; signature: Uint8Array }): void {
+    const index = this.typedSigners.findIndex(signer => signer !== null && bytesEqual(signer.publicKey, publicKey))
+    if (index < 0 || signature.length !== ML_DSA_44_SIGNATURE_BYTES) throw new Error('Invalid typed signature')
+    this.signatures[index] = signature.slice()
+  }
+  /** An Ed25519 signer's signature. */
   addSignature(publicKey: PublicKey, signature: Uint8Array): void {
     const index = this.message.staticAccountKeys.findIndex(key => key.equals(publicKey))
     if (!this.message.isAccountSigner(index) || this.typedSigners[index] || signature.length !== 64) throw new Error('Invalid transaction signer')
@@ -470,13 +479,28 @@ export class SolanaTransaction {
   }
 }
 
-/** Compile a first-party v1 transaction; the total priority fee is capped at {@link MAX_PRIORITY_FEE_LAMPORTS}. */
-export function compileV1Transaction(args: {
+type CompileArgs = {
   payerKey: PublicKey
   recentBlockhash: string
   instructions: readonly TransactionInstruction[]
   config: SolanaTransactionResources
-}): SolanaTransaction {
+}
+
+/** Compile a first-party v1 transaction; the total priority fee is capped at {@link MAX_PRIORITY_FEE_LAMPORTS}. */
+export function compileV1Transaction(args: CompileArgs): SolanaTransaction {
+  return new SolanaTransaction(compileMessage(args, 1))
+}
+
+/**
+ * Compile an unsigned first-party v2 transaction that `typedSigners` sign beside its Ed25519 signers. Each must be a
+ * signer of some instruction, at {@link solanaTypedSignerAddress}; an ML-DSA-44 key signs `message.serialize()`
+ * with its signer address (32 bytes) as the context, and {@link SolanaTransaction.addTypedSignature} takes the result.
+ */
+export function compileV2Transaction(args: CompileArgs & { typedSigners: readonly SolanaTypedSigner[] }): SolanaTransaction {
+  return new SolanaTransaction(compileMessage(args, 2), undefined, args.typedSigners)
+}
+
+function compileMessage(args: CompileArgs, version: 1 | 2): SolanaMessage {
   validateSolanaResources(args.config)
   if (args.config.priorityFeeLamports > MAX_PRIORITY_FEE_LAMPORTS) throw new Error('Total priority fee exceeds MAX_PRIORITY_FEE_LAMPORTS')
   const compiled = compileTransactionMessage({
@@ -490,7 +514,7 @@ export function compileV1Transaction(args: {
       data: ix.data,
     })),
   })
-  return new SolanaTransaction(new SolanaMessage(compiled))
+  return new SolanaMessage(compiled, version)
 }
 
 /**

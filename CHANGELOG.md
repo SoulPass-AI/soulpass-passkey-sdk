@@ -5,6 +5,8 @@
 - **`SolanaTransaction` 读写 v2（0x82，SIMD-0759）**：签名区按方案解码（Ed25519 / ML-DSA-44），每把 ML-DSA-44 公钥必须
   推出它所代表的签名者地址；上限 8192 字节。`sign` / `addSignature` 填 Ed25519 签名者（代付方），不验 ML-DSA 签名。
   `version` 与 `SolanaMessage.version` 的类型从 `1` 变为 `1 | 2`；`optimizeV1Transaction` 拒绝 v2。
+- **`compileV2Transaction` 与 `SolanaTransaction.addTypedSignature`**：编译未签的 v2、填入 ML-DSA-44 签名（只查长度，本包没有
+  ML-DSA 验签依赖）。ML-DSA-44 签 `message.serialize()`，context 是签名者地址的 32 字节。
 - **`SolanaTransaction.id()`**：集群认的交易 ID，v1 是首签名（base58），v2 是消息的 BLAKE3（64 位小写 hex）。
   dual-channel relay 的结果两种都收。
 - **`MachineWalletDisc.ProvideSignerEvidence`（26）、`SigScheme.MlDsa44`（3）**：`parseWalletState` 能读抗量子根的钱包；
