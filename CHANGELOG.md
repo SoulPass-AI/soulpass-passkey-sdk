@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.0 — 未发布（读、代付签 Solana v2 交易；认 ML-DSA-44 authority）
+
+- **`SolanaTransaction` 读写 v2（0x82，SIMD-0759）**：签名区按方案解码（Ed25519 / ML-DSA-44），每把 ML-DSA-44 公钥必须
+  推出它所代表的签名者地址；上限 8192 字节。`sign` / `addSignature` 填 Ed25519 签名者（代付方），不验 ML-DSA 签名。
+  `version` 与 `SolanaMessage.version` 的类型从 `1` 变为 `1 | 2`；`optimizeV1Transaction` 拒绝 v2。
+- **`SolanaTransaction.id()`**：集群认的交易 ID，v1 是首签名（base58），v2 是消息的 BLAKE3（64 位小写 hex）。
+  dual-channel relay 的结果两种都收。
+- **`MachineWalletDisc.ProvideSignerEvidence`（26）、`SigScheme.MlDsa44`（3）**：`parseWalletState` 能读抗量子根的钱包；
+  `effectiveAuthorityKey` 对这种槽抛错（槽里是公钥的哈希，不是公钥）。
+- 向量 `solana-v2-ml-dsa-44-tx.json` 逐字节取自 soulpass-swift-sdk。v2 交易还没有在任何集群上实测。
+
 ## 0.13.0 — 2026-12-16（relay 切到 matrix-market 新 wire；删除 productType）
 
 破坏性变更，不保留旧形态。

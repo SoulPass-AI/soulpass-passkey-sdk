@@ -1,25 +1,33 @@
-/** The single first-party Solana wire format: v1, with inline accounts. */
+/**
+ * The first-party Solana wire formats, both with inline accounts: v1, and v2 (SIMD-0759), the same message under
+ * version byte 0x82, which an ML-DSA-44 key may sign.
+ */
 import {
   address, blockhash, compileTransactionMessage, decompileTransactionMessage,
   getCompiledTransactionMessageDecoder, getCompiledTransactionMessageEncoder,
-  getTransactionDecoder, getTransactionEncoder,
+  getBase58Decoder, getTransactionDecoder, getTransactionEncoder,
   type CompiledTransactionMessageWithLifetime, type V1CompiledTransactionMessage,
   type V1TransactionConfig, type Transaction as KitTransaction,
 } from '@solana/kit'
 import { ed25519 } from '@noble/curves/ed25519'
+import { blake3 } from '@noble/hashes/blake3'
+import { sha256 } from '@noble/hashes/sha2'
+import { bytesToHex, concatBytes, utf8ToBytes } from '@noble/hashes/utils'
 import {
-  ComputeBudgetProgram, PublicKey, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction,
+  ComputeBudgetProgram, PublicKey, SystemProgram, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction,
   type AddressLookupTableAccount, type Signer, type Connection, type SimulateTransactionConfig,
   type SimulatedTransactionResponse, type RpcResponseAndContext,
 } from '@solana/web3.js'
 import { uint8ArrayToBase64 } from './encoding'
-import { isAllZero } from './wire-format/_bytes'
+import { bytesEqual, isAllZero } from './wire-format/_bytes'
 
 export class SolanaTransactionCapacityError extends Error {
   constructor(message: string) { super(message); this.name = 'SolanaTransactionCapacityError' }
 }
 
 export const SOLANA_TRANSACTION_MAX_BYTES = 4096
+/** A v2 transaction's limit, on a cluster where SIMD-0742 is active. */
+export const SOLANA_V2_TRANSACTION_MAX_BYTES = 8192
 /** Legacy and v0 packet limit; only external-wallet compiles use it. */
 export const SOLANA_LEGACY_TRANSACTION_MAX_BYTES = 1232
 export const SOLANA_MAX_COMPUTE_UNITS = 1_400_000
@@ -271,11 +279,14 @@ export function stripComputeBudget(instructions: readonly TransactionInstruction
   return heapSize === undefined ? { instructions: kept } : { instructions: kept, heapSize }
 }
 
+/** A message's first byte. */
+const VERSION_BYTE = { 1: 0x81, 2: 0x82 } as const
+
 type CompiledMessage = V1CompiledTransactionMessage & CompiledTransactionMessageWithLifetime
 
 /** Web3 instruction interoperability; all wire encoding is owned by official Kit. */
 export class SolanaMessage {
-  readonly version = 1 as const
+  readonly version: 1 | 2
   readonly staticAccountKeys: readonly PublicKey[]
   readonly header: Readonly<{ numRequiredSignatures: number; numReadonlySignedAccounts: number; numReadonlyUnsignedAccounts: number }>
   readonly compiledInstructions: readonly Readonly<{ programIdIndex: number; accountKeyIndexes: number[]; data: Uint8Array }>[]
@@ -283,7 +294,8 @@ export class SolanaMessage {
   readonly config: SolanaTransactionResources
   private readonly bytes: Uint8Array
 
-  constructor(compiled: CompiledMessage) {
+  constructor(compiled: CompiledMessage, version: 1 | 2 = 1) {
+    this.version = version
     if ((compiled.configMask & ~31) || ((compiled.configMask & 3) !== 0 && (compiled.configMask & 3) !== 3)) throw new Error('Unsupported v1 transaction config')
     const source = decompileTransactionMessage(compiled)
     const config = { priorityFeeLamports: 0n, ...source.config }
@@ -318,7 +330,8 @@ export class SolanaMessage {
     this.recentBlockhash = compiled.lifetimeToken
     this.config = Object.freeze(config)
     this.bytes = Uint8Array.from(getCompiledTransactionMessageEncoder().encode(compiled))
-    if (this.bytes.length + h.numSignerAccounts * 64 > SOLANA_TRANSACTION_MAX_BYTES) throw new SolanaTransactionCapacityError('Solana transaction exceeds 4096 bytes')
+    this.bytes[0] = VERSION_BYTE[version]
+    if (version === 1 && this.bytes.length + h.numSignerAccounts * 64 > SOLANA_TRANSACTION_MAX_BYTES) throw new SolanaTransactionCapacityError('Solana transaction exceeds 4096 bytes')
   }
 
   serialize(): Uint8Array { return this.bytes.slice() }
@@ -342,21 +355,51 @@ export class SolanaMessage {
   }
 }
 
+/** SIMD-0759's number for a signer's scheme: the first byte of its entry in a v2 transaction. */
+const ED25519_ENTRY = 0
+const ML_DSA_44_ENTRY = 1
+const ML_DSA_44_PUBLIC_KEY_BYTES = 1312
+const ML_DSA_44_SIGNATURE_BYTES = 2420
+
+/** An ML-DSA-44 key that signs a v2 transaction itself (SIMD-0759). `bump` is part of its signer address. */
+export type SolanaTypedSigner = Readonly<{ publicKey: Uint8Array; bump: number }>
+
+/** The address at which an ML-DSA-44 key signs with `bump`. */
+export function solanaTypedSignerAddress({ publicKey, bump }: SolanaTypedSigner): PublicKey {
+  return new PublicKey(sha256(concatBytes(
+    utf8ToBytes('typed-signer'), Uint8Array.of(ML_DSA_44_ENTRY), sha256(publicKey), Uint8Array.of(bump),
+    SystemProgram.programId.toBytes(), utf8ToBytes('ProgramDerivedAddress'),
+  )))
+}
+
 export class SolanaTransaction {
-  readonly version = 1 as const
   readonly message: SolanaMessage
+  /** By signer position: 64 bytes for Ed25519, 2,420 for a typed signer. */
   readonly signatures: Uint8Array[]
-  constructor(message: SolanaMessage, signatures?: readonly Uint8Array[]) {
+  /** By signer position: the ML-DSA-44 key that signs there, `null` where Ed25519 does. Only v2 has any. */
+  readonly typedSigners: readonly (SolanaTypedSigner | null)[]
+  constructor(message: SolanaMessage, signatures?: readonly Uint8Array[], typedSigners: readonly SolanaTypedSigner[] = []) {
     this.message = message
-    this.signatures = signatures?.map(sig => sig.slice()) ?? Array.from({ length: message.header.numRequiredSignatures }, () => new Uint8Array(64))
+    const signers = message.staticAccountKeys.slice(0, message.header.numRequiredSignatures)
+    const byAddress = new Map(typedSigners.map(signer => {
+      if (signer.publicKey.length !== ML_DSA_44_PUBLIC_KEY_BYTES) throw new Error('Invalid typed signer')
+      return [solanaTypedSignerAddress(signer).toBase58(), signer]
+    }))
+    this.typedSigners = Object.freeze(signers.map(key => byAddress.get(key.toBase58()) ?? null))
+    if (this.typedSigners.filter(Boolean).length !== typedSigners.length || (message.version === 1 && typedSigners.length > 0)) throw new Error('Invalid typed signer')
+    this.signatures = signatures?.map(sig => sig.slice()) ?? signers.map((_, i) => new Uint8Array(this.signatureLength(i)))
     this.validateSignatures()
+    if (message.version === 2 && this.serialize().length > SOLANA_V2_TRANSACTION_MAX_BYTES) throw new SolanaTransactionCapacityError('Solana v2 transaction exceeds 8192 bytes')
   }
+  get version(): 1 | 2 { return this.message.version }
+  private signatureLength(index: number): number { return this.typedSigners[index] ? ML_DSA_44_SIGNATURE_BYTES : 64 }
   private validateSignatures(): void {
-    if (this.signatures.length !== this.message.header.numRequiredSignatures || this.signatures.some(sig => sig.length !== 64)) throw new Error('Invalid transaction signatures')
+    if (this.signatures.length !== this.message.header.numRequiredSignatures || this.signatures.some((sig, i) => sig.length !== this.signatureLength(i))) throw new Error('Invalid transaction signatures')
   }
+  /** An Ed25519 signer's signature. A typed signer's is set where its key is; this SDK does not verify ML-DSA. */
   addSignature(publicKey: PublicKey, signature: Uint8Array): void {
     const index = this.message.staticAccountKeys.findIndex(key => key.equals(publicKey))
-    if (!this.message.isAccountSigner(index) || signature.length !== 64) throw new Error('Invalid transaction signer')
+    if (!this.message.isAccountSigner(index) || this.typedSigners[index] || signature.length !== 64) throw new Error('Invalid transaction signer')
     if (!ed25519.verify(signature, this.message.serialize(), publicKey.toBytes())) throw new Error('Invalid transaction signature')
     this.signatures[index] = signature.slice()
   }
@@ -364,26 +407,66 @@ export class SolanaTransaction {
     const message = this.message.serialize()
     for (const signer of signers) this.addSignature(signer.publicKey, ed25519.sign(message, signer.secretKey.subarray(0, 32)))
   }
+  /**
+   * What the cluster knows this transaction by: in v1 its first signature (base58, so only once the fee payer has
+   * signed); in v2 its message hash, BLAKE3(`solana-tx-message-v1` ‖ message), as 64 lowercase hex characters.
+   */
+  id(): string {
+    return this.version === 1
+      ? getBase58Decoder().decode(this.signatures[0])
+      : bytesToHex(blake3(concatBytes(utf8ToBytes('solana-tx-message-v1'), this.message.serialize())))
+  }
   serialize(): Uint8Array {
     this.validateSignatures()
-    // The decoder supplies Kit's branded message/signature types and validates framing.
     const message = this.message.serialize()
-    const framed = new Uint8Array(message.length + this.signatures.length * 64)
-    framed.set(message)
-    this.signatures.forEach((sig, i) => framed.set(sig, message.length + i * 64))
+    if (this.version === 2) {
+      return concatBytes(message, ...this.signatures.flatMap((sig, i) => {
+        const typed = this.typedSigners[i]
+        return typed ? [Uint8Array.of(ML_DSA_44_ENTRY, typed.bump), typed.publicKey, sig] : [Uint8Array.of(ED25519_ENTRY), sig]
+      }))
+    }
+    // The decoder supplies Kit's branded message/signature types and validates framing.
+    const framed = concatBytes(message, ...this.signatures)
     return Uint8Array.from(getTransactionEncoder().encode(getTransactionDecoder().decode(framed)))
   }
   static deserialize(bytes: Uint8Array): SolanaTransaction {
-    if (bytes.length > SOLANA_TRANSACTION_MAX_BYTES || bytes[0] !== 0x81) throw new Error('Expected a v1 transaction of at most 4096 bytes')
+    const tx = bytes[0] === VERSION_BYTE[2] ? SolanaTransaction.deserializeV2(bytes) : SolanaTransaction.deserializeV1(bytes)
+    if (!bytesEqual(tx.serialize(), bytes)) throw new Error(`Noncanonical v${tx.version} transaction`)
+    return tx
+  }
+  private static deserializeV1(bytes: Uint8Array): SolanaTransaction {
+    if (bytes.length > SOLANA_TRANSACTION_MAX_BYTES || bytes[0] !== VERSION_BYTE[1]) throw new Error('Expected a v1 transaction of at most 4096 bytes, or a v2 one')
     const decoded: KitTransaction = getTransactionDecoder().decode(bytes)
     const compiled = getCompiledTransactionMessageDecoder().decode(decoded.messageBytes)
     if (compiled.version !== 1) throw new Error('Expected a v1 message')
     const message = new SolanaMessage(compiled)
-    const signatures = compiled.staticAccounts.slice(0, message.header.numRequiredSignatures).map(key => Uint8Array.from(decoded.signatures[key] ?? new Uint8Array(64)))
-    const tx = new SolanaTransaction(message, signatures)
-    const canonical = tx.serialize()
-    if (canonical.length !== bytes.length || canonical.some((byte, i) => byte !== bytes[i])) throw new Error('Noncanonical v1 transaction')
-    return tx
+    return new SolanaTransaction(message, compiled.staticAccounts.slice(0, message.header.numRequiredSignatures).map(key => Uint8Array.from(decoded.signatures[key] ?? new Uint8Array(64))))
+  }
+  private static deserializeV2(bytes: Uint8Array): SolanaTransaction {
+    if (bytes.length > SOLANA_V2_TRANSACTION_MAX_BYTES) throw new Error('Expected a v2 transaction of at most 8192 bytes')
+    // Kit knows no v2; the message differs from v1 only in its version byte.
+    const asV1 = Uint8Array.from(bytes)
+    asV1[0] = VERSION_BYTE[1]
+    const [compiled, messageLength] = getCompiledTransactionMessageDecoder().read(asV1, 0)
+    if (compiled.version !== 1) throw new Error('Expected a v2 message')
+    const message = new SolanaMessage(compiled, 2)
+    let offset = messageLength
+    const take = (length: number): Uint8Array => {
+      if (offset + length > bytes.length) throw new Error('Truncated v2 transaction')
+      return Uint8Array.from(bytes.subarray(offset, offset += length))
+    }
+    const signatures: Uint8Array[] = []
+    const typedSigners: SolanaTypedSigner[] = []
+    for (let i = 0; i < message.header.numRequiredSignatures; i++) {
+      const [scheme] = take(1)
+      if (scheme === ML_DSA_44_ENTRY) {
+        const [bump] = take(1)
+        typedSigners.push({ bump, publicKey: take(ML_DSA_44_PUBLIC_KEY_BYTES) })
+        signatures.push(take(ML_DSA_44_SIGNATURE_BYTES))
+      } else if (scheme === ED25519_ENTRY) signatures.push(take(64))
+      else throw new Error(`Unknown signature scheme ${scheme}`)
+    }
+    return new SolanaTransaction(message, signatures, typedSigners)
   }
 }
 
@@ -448,6 +531,7 @@ export async function optimizeV1Transaction(
   transaction: SolanaTransaction,
   options: { computeUnitPriceMicroLamports?: string | bigint; priorityFeeRpc?: SolanaRpcSource; computeUnitHeadroom?: number } = {},
 ): Promise<SolanaTransaction> {
+  if (transaction.version !== 1) throw new Error('Expected a v1 transaction')
   if (hasSignature(transaction.signatures)) throw new Error('Estimate resources before signing the outer transaction')
   const { message } = transaction
   const draft = { payerKey: message.staticAccountKeys[0], recentBlockhash: message.recentBlockhash, instructions: message.instructions() }

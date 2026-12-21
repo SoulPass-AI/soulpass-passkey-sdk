@@ -298,8 +298,9 @@ export interface PopupSignSuccessMessage {
   id: string
   payload: {
     /**
-     * SIGN_TRANSACTION: Solana transaction signature (base58) — the tx has
-     *   already been submitted by the wallet; this signature is what a dApp
+     * SIGN_TRANSACTION: what the cluster knows the transaction by — its first
+     *   signature (base58), or a v2 transaction's message hash (64 lowercase hex) — the tx has
+     *   already been submitted by the wallet; this is what a dApp
      *   passes to `connection.confirmTransaction`.
      * SIGN_MESSAGE: raw WebAuthn assertion signature (base64).
      */

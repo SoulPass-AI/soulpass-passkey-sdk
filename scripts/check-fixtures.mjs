@@ -8,7 +8,7 @@
  *    copy — a copy of a copy can agree with itself and still disagree with
  *    the chain);
  *  - the cross-client vectors no program produces (P-256 compression, the v1
- *    transaction wire) against the sibling soulpass-swift-sdk, which reads
+ *    and v2 transaction wires) against the sibling soulpass-swift-sdk, which reads
  *    the same files.
  *
  * Copies that drift stop proving a cross-language contract and start hiding
@@ -34,6 +34,7 @@ const SHARED = [
   ['layout_kat.json', programVectors, 'machine-wallet'],
   ['p256-compression-vectors.json', swiftFixtures, 'soulpass-swift-sdk'],
   ['solana-v1.json', swiftKitFixtures, 'soulpass-swift-sdk'],
+  ['solana-v2-ml-dsa-44-tx.json', swiftKitFixtures, 'soulpass-swift-sdk'],
 ]
 
 const problems = []

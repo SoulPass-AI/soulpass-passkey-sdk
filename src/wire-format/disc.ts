@@ -60,6 +60,8 @@ export const MachineWalletDisc = {
    * vault's least net balance change per mint, checked after the CPIs.
    */
   ExecuteBounded: 25,
+  /** ProvideSignerEvidence — sidecar naming the message the transaction's ML-DSA-44 typed signers sign. */
+  ProvideSignerEvidence: 26,
 } as const;
 
 export type MachineWalletDiscValue =

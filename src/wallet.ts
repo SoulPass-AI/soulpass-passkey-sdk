@@ -729,8 +729,10 @@ export class SoulPassWallet {
 /** The relay's terminal answer as the flow's outcome. */
 function outcomeOf(result: SignChannelResult): { result: { signature: string } } | { error: Error } {
   if (result.status === 'completed') {
-    return isBase58Signature(result.signature)
-      ? { result: { signature: result.signature } }
+    // A v2 transaction is known by its message hash (64 hex characters), a v1 one by its first signature.
+    const { signature } = result
+    return isBase58Signature(signature) || (typeof signature === 'string' && /^[0-9a-f]{64}$/.test(signature))
+      ? { result: { signature } }
       : { error: new SoulPassError('PROTOCOL_ERROR', 'relay answered completed without a valid transaction signature') }
   }
   if (result.status === 'cancelled') return { error: new SoulPassError('USER_REJECTED', 'cancelled in app') }

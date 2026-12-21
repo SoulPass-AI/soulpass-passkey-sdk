@@ -162,6 +162,13 @@ describe('parseWalletState', () => {
     expect(() => parseWalletState(data)).toThrow(/sig_scheme/i)
   })
 
+  it('reads a wallet rooted in an ML-DSA-44 key, whose slot holds no key to verify with', () => {
+    const root: WalletAuthoritySlot = { sigScheme: SigScheme.MlDsa44, pubkey: new Uint8Array(33).fill(0xfe) }
+    const s = parseWalletState(makeAccount({ authorities: [root], root }).data)
+    expect(s.root).toEqual(root)
+    expect(() => effectiveAuthorityKey(s.root)).toThrow('hash of the key')
+  })
+
   it('rejects a malformed authority key, as the program deserializer does', () => {
     const badP256 = makeAccount({ authorities: [PASSKEY, SE_KEY] }).data
     badP256[OFF.AUTHORITIES + 1] = 0x04 // not a compressed SEC1 prefix

@@ -29,6 +29,7 @@ describe('MachineWalletDisc', () => {
       BumpEpoch: 23,
       SetRecoveryThreshold: 24,
       ExecuteBounded: 25,
+      ProvideSignerEvidence: 26,
     })
   })
 

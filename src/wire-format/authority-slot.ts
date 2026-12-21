@@ -20,20 +20,23 @@ export const SigScheme = {
   Ed25519: 1,
   /** P-256 ECDSA via WebAuthn envelope — chain expects `auth_data ‖ sha256(cdj)`. */
   Webauthn: 2,
+  /** ML-DSA-44 — the key signs the transaction itself, as a v2 typed signer; no detached evidence. */
+  MlDsa44: 3,
 } as const;
 
 export type SigSchemeValue = (typeof SigScheme)[keyof typeof SigScheme];
 
 /** `AuthoritySlot::is_known_scheme`. */
 function isKnownSigScheme(b: number): b is SigSchemeValue {
-  return b === SigScheme.Secp256r1 || b === SigScheme.Ed25519 || b === SigScheme.Webauthn;
+  return b === SigScheme.Secp256r1 || b === SigScheme.Ed25519 || b === SigScheme.Webauthn || b === SigScheme.MlDsa44;
 }
 
 /**
  * One decoded authority slot. `pubkey` is the raw 33-byte STORAGE form, which
  * is layout, not the key itself: `Secp256r1`/`Webauthn` slots hold a genuine
  * SEC1-compressed P-256 key, while `Ed25519` slots hold a 32-byte key padded
- * with a trailing `0x00`. Use `effectiveAuthorityKey` to cross from storage
+ * with a trailing `0x00`, and `MlDsa44` slots hold `SHA-256(public key) ‖ bump`,
+ * from which the signer address derives. Use `effectiveAuthorityKey` to cross from storage
  * form to the bytes a verifier actually consumes.
  */
 export interface WalletAuthoritySlot {

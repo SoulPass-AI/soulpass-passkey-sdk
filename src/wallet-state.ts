@@ -83,7 +83,7 @@ export function walletAccountSize(authorityCount: number): number {
 /**
  * Project a stored authority slot onto the byte form its verifier consumes:
  * 32 bytes for `Ed25519` (the trailing storage pad dropped), the full 33 for
- * the P-256 schemes.
+ * the P-256 schemes. An ML-DSA-44 slot holds no key, so it has none to return.
  *
  * This lives in the SDK rather than in each caller because it is a property of
  * the on-chain slot layout, not a display choice: passing slot bytes straight
@@ -95,6 +95,7 @@ export function walletAccountSize(authorityCount: number): number {
  * so mutating the result can't reach back into the parsed state.
  */
 export function effectiveAuthorityKey(slot: WalletAuthoritySlot): Uint8Array {
+  if (slot.sigScheme === SigScheme.MlDsa44) throw new Error('An ML-DSA-44 slot holds a hash of the key, not the key')
   return slot.sigScheme === SigScheme.Ed25519
     ? slot.pubkey.slice(0, 32)
     : slot.pubkey.slice()
@@ -163,9 +164,10 @@ const slotEqual = (a: WalletAuthoritySlot, b: WalletAuthoritySlot): boolean =>
 /**
  * `AuthoritySlot::is_valid`: a P-256 key must carry a compressed SEC1 prefix
  * (0x02/0x03) and a non-zero x; an Ed25519 key a zero pad byte and a non-zero
- * key. A format check only, as on chain.
+ * key. Any hash and bump of an ML-DSA-44 slot are well formed. A format check only, as on chain.
  */
 function isValidAuthorityKey(slot: WalletAuthoritySlot): boolean {
+  if (slot.sigScheme === SigScheme.MlDsa44) return true
   const k = slot.pubkey
   if (slot.sigScheme === SigScheme.Ed25519) {
     return k[32] === 0 && k.subarray(0, 32).some((b) => b !== 0)

@@ -328,6 +328,15 @@ describe('dual-channel beginSignTransaction', () => {
     })
   })
 
+  it("a relay \"completed\" with a v2 transaction's hex ID resolves with it", async () => {
+    const h = harness()
+    const id = 'f6d9b552a6c6330a1f5587cd319fa2290028a98b4c0fef9c22f363436983a863'
+    stubRelay(() => ({ status: 'completed', signature: id }))
+    const p = h.wallet.beginSignTransaction().send(new Uint8Array([1]))
+    await vi.advanceTimersByTimeAsync(2500)
+    await expect(p).resolves.toMatchObject({ signature: id })
+  })
+
   it.each([
     ['no signature', { status: 'completed' }],
     ['a non-string signature', { status: 'completed', signature: 42 }],
