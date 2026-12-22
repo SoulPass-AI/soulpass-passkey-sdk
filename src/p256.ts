@@ -74,10 +74,9 @@ function hexToBytes(hex: string): Uint8Array {
  *   prefix = 0x02 if y is even, 0x03 if y is odd
  *   followed by 32 bytes of the X coordinate big-endian
  *
- * Validates the point lies on the curve before compressing, mirroring the
- * Swift side's `compressWebAuthnPublicKey`: an off-curve point would still
- * produce 33 well-formed bytes here, register as an on-chain authority, and
- * then be permanently unusable — nobody holds a private key for a point that
+ * Validates the point lies on the curve before compressing: an off-curve
+ * point would still produce 33 well-formed bytes here, register as an
+ * on-chain authority, and then be permanently unusable — nobody holds a private key for a point that
  * isn't on the curve.
  */
 export function compressP256(xHex: string, yHex: string): Uint8Array {

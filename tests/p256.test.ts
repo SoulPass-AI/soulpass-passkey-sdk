@@ -5,18 +5,8 @@ import { bytesToHex } from '@noble/hashes/utils'
 import { compressP256, derToRawEcdsaSignature, isOnP256Curve, bytesToBigIntBE } from '../src/p256'
 
 /**
- * TS half of the cross-language P-256 compression contract. The vectors here
- * are self-contained — hand-synced from `soulpass-swift-sdk/Tests/Fixtures/`,
- * the same file the Swift suite reads
- * (Tests/SoulPassKitTests/P256CompressionGoldenVectorsTests.swift) — and
- * assert `compressP256` agrees with it byte-for-byte.
- *
- * soulpass-ai and soulpass-swift-sdk each implement WebAuthn P-256 (x, y) →
- * 33-byte compressed point independently (TS cannot call Swift, and vice
- * versa). Neither side's own self-consistency tests would catch the two
- * drifting apart — only a shared fixture, read by both, does. A drift here
- * means an authority gets registered on-chain that nobody holds the matching
- * private key for.
+ * Holds `compressP256` to vectors no implementation of it produced, shared byte for byte with the Swift SDK:
+ * a self-consistency test passes on a compressor that is wrong the same way twice.
  */
 
 interface ValidVector {
