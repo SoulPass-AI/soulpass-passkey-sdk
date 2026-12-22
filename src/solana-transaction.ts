@@ -542,6 +542,8 @@ export function resourcesFromSimulation(result: {
   return config
 }
 
+type OptimizeOptions = { computeUnitPriceMicroLamports?: string | bigint; priorityFeeRpc?: SolanaRpcSource; computeUnitHeadroom?: number }
+
 /**
  * Call after authority proofs are filled, before any outer Ed25519 signature.
  * The total priority fee is derived from the measured CU limit
@@ -550,23 +552,30 @@ export function resourcesFromSimulation(result: {
  * writable accounts ({@link estimateComputeUnitPriceMicroLamports}, asked of
  * `priorityFeeRpc`, default `rpc`). `computeUnitHeadroom`: see {@link resourcesFromSimulation}.
  */
-export async function optimizeV1Transaction(
-  rpc: SolanaRpcSource,
-  transaction: SolanaTransaction,
-  options: { computeUnitPriceMicroLamports?: string | bigint; priorityFeeRpc?: SolanaRpcSource; computeUnitHeadroom?: number } = {},
-): Promise<SolanaTransaction> {
+export async function optimizeV1Transaction(rpc: SolanaRpcSource, transaction: SolanaTransaction, options: OptimizeOptions = {}): Promise<SolanaTransaction> {
   if (transaction.version !== 1) throw new Error('Expected a v1 transaction')
-  if (hasSignature(transaction.signatures)) throw new Error('Estimate resources before signing the outer transaction')
+  return optimize(rpc, transaction, options, compileV1Transaction)
+}
+
+/** {@link optimizeV1Transaction} for a v2 transaction, before its typed signers sign: they sign the resources too. */
+export async function optimizeV2Transaction(rpc: SolanaRpcSource, transaction: SolanaTransaction, options: OptimizeOptions = {}): Promise<SolanaTransaction> {
+  if (transaction.version !== 2) throw new Error('Expected a v2 transaction')
+  const typedSigners = transaction.typedSigners.filter(signer => signer !== null)
+  return optimize(rpc, transaction, options, args => compileV2Transaction({ ...args, typedSigners }))
+}
+
+async function optimize(rpc: SolanaRpcSource, transaction: SolanaTransaction, options: OptimizeOptions, compile: (args: CompileArgs) => SolanaTransaction): Promise<SolanaTransaction> {
+  if (hasSignature(transaction.signatures)) throw new Error('Estimate resources before signing the transaction')
   const { message } = transaction
   const draft = { payerKey: message.staticAccountKeys[0], recentBlockhash: message.recentBlockhash, instructions: message.instructions() }
-  const probe = compileV1Transaction({ ...draft, config: { ...SOLANA_SIMULATION_RESOURCES, priorityFeeLamports: message.config.priorityFeeLamports, heapSize: message.config.heapSize } })
+  const probe = compile({ ...draft, config: { ...SOLANA_SIMULATION_RESOURCES, priorityFeeLamports: message.config.priorityFeeLamports, heapSize: message.config.heapSize } })
   // The price depends only on the writable accounts, so it is asked for alongside the simulation.
   const [result, price] = await Promise.all([
     simulateProbe(rpc, probe),
     options.computeUnitPriceMicroLamports ?? estimateComputeUnitPriceMicroLamports(options.priorityFeeRpc ?? rpc, writableAccountKeys(transaction)),
   ])
   const config = resourcesFromSimulation(result, 0n, options.computeUnitHeadroom)
-  return compileV1Transaction({ ...draft, config: { ...config, priorityFeeLamports: priorityFeeLamportsFromPrice(price, config.computeUnitLimit), heapSize: message.config.heapSize } })
+  return compile({ ...draft, config: { ...config, priorityFeeLamports: priorityFeeLamportsFromPrice(price, config.computeUnitLimit), heapSize: message.config.heapSize } })
 }
 
 async function simulateProbe(rpc: SolanaRpcSource, probe: SolanaTransaction): Promise<{ err: unknown; unitsConsumed?: number; loadedAccountsDataSize?: number }> {

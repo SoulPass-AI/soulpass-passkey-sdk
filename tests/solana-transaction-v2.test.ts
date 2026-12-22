@@ -4,7 +4,7 @@ import { ed25519 } from '@noble/curves/ed25519'
 import { Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction } from '@solana/web3.js'
 import golden from './fixtures/solana-v2-ml-dsa-44-tx.json'
 import {
-  compileV2Transaction, optimizeV1Transaction, SOLANA_SIMULATION_RESOURCES, SolanaTransaction, SolanaTransactionCapacityError, solanaTypedSignerAddress,
+  compileV2Transaction, optimizeV1Transaction, optimizeV2Transaction, SOLANA_SIMULATION_RESOURCES, SolanaTransaction, SolanaTransactionCapacityError, solanaTypedSignerAddress,
   type SolanaTypedSigner,
 } from '../src/solana-transaction'
 
@@ -93,5 +93,25 @@ describe('v2 transactions (SIMD-0759)', () => {
 
   it('is never recompiled as v1 by the resource optimizer', async () => {
     await expect(optimizeV1Transaction(new Connection('https://rpc.test.invalid'), SolanaTransaction.deserialize(sponsored()))).rejects.toThrow('v1')
+  })
+
+  it('measures an unsigned v2 with its typed signers in place, and refuses one already signed', async () => {
+    const unsigned = compileV2Transaction({
+      payerKey: sponsor.publicKey, recentBlockhash: new PublicKey(new Uint8Array(32).fill(3)).toBase58(), config: SOLANA_SIMULATION_RESOURCES, typedSigners: [typed],
+      instructions: [SystemProgram.transfer({ fromPubkey: solanaTypedSignerAddress(typed), toPubkey: sponsor.publicKey, lamports: 1n })],
+    })
+    const probes: string[] = []
+    const rpc = async (method: string, params: readonly unknown[]) => {
+      expect(method).toBe('simulateTransaction')
+      probes.push(params[0] as string)
+      return { value: { err: null, unitsConsumed: 1000, loadedAccountsDataSize: 1000 } }
+    }
+    const options = { computeUnitPriceMicroLamports: '0' }
+    const tx = await optimizeV2Transaction(rpc, unsigned, options)
+    expect(SolanaTransaction.deserialize(Uint8Array.from(Buffer.from(probes[0], 'base64'))).typedSigners).toEqual([null, typed])
+    expect(tx.version).toBe(2)
+    expect(tx.typedSigners).toEqual([null, typed])
+    expect(tx.message.config.computeUnitLimit).toBe(1100)
+    await expect(optimizeV2Transaction(rpc, SolanaTransaction.deserialize(sponsored()), options)).rejects.toThrow('before signing')
   })
 })
