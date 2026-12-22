@@ -34,7 +34,7 @@ interface ResponseEnvelope<T> {
 /**
  * PaymentIntent lives in matrix-system, so the gateway path carries that
  * service context (`/api/system/v1/...`) exactly like the sign-channel relay
- * carries `/user/v1/...`. Dropping it routes to a 404. Single source: the
+ * carries `/mailbox/...`. Dropping it routes to a 404. Single source: the
  * factory joins with it and the 404 diagnostic below derives its example from
  * it, so the convention can't drift between the two.
  */

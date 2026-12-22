@@ -44,7 +44,7 @@ describe('SignChannelClient.cancel', () => {
     vi.stubGlobal('fetch', fetchMock)
     await expect(new SignChannelClient('https://api.soulpass.ai/api').cancel('c'.repeat(22))).resolves.toEqual({ status: 'cancelled' })
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toBe('https://api.soulpass.ai/api/user/v1/sign-channels/cancel')
+    expect(url).toBe('https://api.soulpass.ai/api/mailbox/sign-channels/cancel')
     expect(init.method).toBe('POST')
     expect(init.keepalive).toBe(true)
     expect(init.headers).toEqual({ 'content-type': 'application/json' })
@@ -86,7 +86,7 @@ describe('SignChannelClient.putPayload', () => {
     expect(delivered).toBe(true)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toBe('https://api.soulpass.ai/api/user/v1/sign-channels/payload')
+    expect(url).toBe('https://api.soulpass.ai/api/mailbox/sign-channels/request')
     expect(init.method).toBe('POST')
     // The server rejects any undeclared key (400), so the body is exact.
     expect(JSON.parse(init.body as string)).toEqual({
@@ -156,7 +156,7 @@ describe('SignChannelClient.pollResult', () => {
     expect(result.signature).toBe('sig123')
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe(
-      `https://api.soulpass.ai/api/user/v1/sign-channels/result-poll?channelId=${'c'.repeat(22)}`,
+      `https://api.soulpass.ai/api/mailbox/sign-channels/result?channelId=${'c'.repeat(22)}`,
     )
     expect(init.headers).toBeUndefined()
   })

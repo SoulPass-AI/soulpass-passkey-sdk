@@ -2,6 +2,8 @@
 
 ## 0.14.0 — 未发布（读、代付签 Solana v2 交易；认 ML-DSA-44 authority）
 
+- **必须与后端切换同步上线：dual-channel relay 改走 `/api/mailbox/sign-channels/{request,cancel,result}`**，旧路径在新后端
+  上是 404；连旧后端时 relay 这条腿不通，只剩弹窗。
 - **`SolanaTransaction` 读写 v2（0x82，SIMD-0759）**：签名区按方案解码（Ed25519 / ML-DSA-44），每把 ML-DSA-44 公钥必须
   推出它所代表的签名者地址，落在 ed25519 曲线上的 bump 与链上程序一样拒绝；上限 8192 字节。`sign` / `addSignature` 填 Ed25519 签名者（代付方），不验 ML-DSA 签名。
   `version` 与 `SolanaMessage.version` 的类型从 `1` 变为 `1 | 2`；`optimizeV1Transaction` 拒绝 v2。

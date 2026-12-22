@@ -30,7 +30,7 @@ import type { SDKSignTransactionMessage } from './types'
 const CHANNEL_ID_BYTES = 16
 
 /** Relay route base — every endpoint below lives under it. */
-const SIGN_CHANNEL_PATH = '/user/v1/sign-channels'
+const SIGN_CHANNEL_PATH = '/mailbox/sign-channels'
 
 /**
  * Query-param name the sign URL carries the channel id under. Cross-repo
@@ -94,7 +94,7 @@ export class SignChannelClient {
    */
   async putPayload(channelId: string, payload: SignChannelPayloadInput): Promise<boolean> {
     try {
-      const res = await fetch(`${this.apiUrl}${SIGN_CHANNEL_PATH}/payload`, {
+      const res = await fetch(`${this.apiUrl}${SIGN_CHANNEL_PATH}/request`, {
         method: 'POST',
         headers: JSON_HEADERS,
         body: JSON.stringify({ channelId, ...payload }),
@@ -144,7 +144,7 @@ export class SignChannelClient {
   ): Promise<SignChannelResult> {
     const intervalMs = opts.intervalMs ?? 2000
     const url =
-      `${this.apiUrl}${SIGN_CHANNEL_PATH}/result-poll?channelId=` +
+      `${this.apiUrl}${SIGN_CHANNEL_PATH}/result?channelId=` +
       encodeURIComponent(channelId)
     for (;;) {
       if (opts.signal.aborted) {

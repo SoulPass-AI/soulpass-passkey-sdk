@@ -68,7 +68,7 @@ function stubRelay(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init })
-      if (url.includes('result-poll')) return jsonResponse(pollStatus())
+      if (url.includes('/sign-channels/result')) return jsonResponse(pollStatus())
       return jsonResponse(url.endsWith('/cancel') ? cancelAnswer() : {})
     }),
   )
@@ -107,7 +107,7 @@ describe('dual-channel beginSignTransaction', () => {
     p.catch(() => {}) // cancelled at the end of the test — rejection expected
     await vi.advanceTimersByTimeAsync(10)
 
-    const put = calls.find((c) => c.url.endsWith('/user/v1/sign-channels/payload'))
+    const put = calls.find((c) => c.url.endsWith('/mailbox/sign-channels/request'))
     expect(put).toBeDefined()
     const body = JSON.parse(put!.init!.body as string)
     expect(body.channelId).toBe(channelId)
@@ -128,9 +128,9 @@ describe('dual-channel beginSignTransaction', () => {
     const sentId = (h.sendSpy.mock.calls[0][0] as { id: string }).id
     h.emit({ type: 'SIGN_SUCCESS', id: sentId, payload: { signature: 'popup-sig' } })
     await expect(p).resolves.toEqual({ signature: 'popup-sig' })
-    const pollsAtResolve = calls.filter((c) => c.url.includes('result-poll')).length
+    const pollsAtResolve = calls.filter((c) => c.url.includes('/sign-channels/result')).length
     await vi.advanceTimersByTimeAsync(10_000)
-    expect(calls.filter((c) => c.url.includes('result-poll')).length).toBe(pollsAtResolve)
+    expect(calls.filter((c) => c.url.includes('/sign-channels/result')).length).toBe(pollsAtResolve)
   })
 
   it('relay wins: app-completed status resolves with the signature', async () => {
@@ -206,7 +206,7 @@ describe('dual-channel beginSignTransaction', () => {
   })
 
   describe('the relay mailbox is cancelled unless the relay itself answered', () => {
-    const cancels = (calls: FetchCall[]) => calls.filter((c) => c.url.endsWith('/user/v1/sign-channels/cancel'))
+    const cancels = (calls: FetchCall[]) => calls.filter((c) => c.url.endsWith('/mailbox/sign-channels/cancel'))
 
     async function started(pollStatus: () => Record<string, unknown> = () => ({ status: 'pending' })) {
       const h = harness()
@@ -287,7 +287,7 @@ describe('dual-channel beginSignTransaction', () => {
       const calls: FetchCall[] = []
       vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
         calls.push({ url, init })
-        if (url.endsWith('/payload')) await new Promise<void>((r) => { landPut = r })
+        if (url.endsWith('/sign-channels/request')) await new Promise<void>((r) => { landPut = r })
         return jsonResponse({ status: 'pending' })
       }))
       const session = h.wallet.beginSignTransaction()
@@ -298,7 +298,7 @@ describe('dual-channel beginSignTransaction', () => {
       landPut!()
       await vi.advanceTimersByTimeAsync(10)
       expect(cancels(calls)).toHaveLength(1)
-      expect(calls.some((c) => c.url.includes('result-poll'))).toBe(false)
+      expect(calls.some((c) => c.url.includes('/sign-channels/result'))).toBe(false)
     })
 
     it.each([
@@ -317,7 +317,7 @@ describe('dual-channel beginSignTransaction', () => {
       const calls: FetchCall[] = []
       vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
         calls.push({ url, init })
-        return url.endsWith('/payload') ? new Response('{}', { status: 500 }) : jsonResponse({})
+        return url.endsWith('/sign-channels/request') ? new Response('{}', { status: 500 }) : jsonResponse({})
       }))
       const session = h.wallet.beginSignTransaction()
       session.send(new Uint8Array([1])).catch(() => {})
@@ -358,9 +358,9 @@ describe('dual-channel beginSignTransaction', () => {
     p.catch(() => {})
     await vi.advanceTimersByTimeAsync(4500)
     session.cancel('done testing')
-    const pollsAtCancel = calls.filter((c) => c.url.includes('result-poll')).length
+    const pollsAtCancel = calls.filter((c) => c.url.includes('/sign-channels/result')).length
     await vi.advanceTimersByTimeAsync(10_000)
-    expect(calls.filter((c) => c.url.includes('result-poll')).length).toBe(pollsAtCancel)
+    expect(calls.filter((c) => c.url.includes('/sign-channels/result')).length).toBe(pollsAtCancel)
     await expect(p).rejects.toMatchObject({ code: 'CANCELLED' })
   })
 })
