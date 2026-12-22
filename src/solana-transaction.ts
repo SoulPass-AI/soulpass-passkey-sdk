@@ -366,12 +366,10 @@ const ML_DSA_44_SIGNATURE_BYTES = 2420
 /** An ML-DSA-44 key that signs a v2 transaction itself (SIMD-0759). `bump` is part of its signer address. */
 export type SolanaTypedSigner = Readonly<{ publicKey: Uint8Array; bump: number }>
 
-/** The address at which an ML-DSA-44 key signs with `bump`. */
+/** The address at which an ML-DSA-44 key signs with `bump`. Throws on a bump that lands on the Ed25519 curve, where it cannot sign. */
 export function solanaTypedSignerAddress({ publicKey, bump }: SolanaTypedSigner): PublicKey {
-  return new PublicKey(sha256(concatBytes(
-    utf8ToBytes('typed-signer'), Uint8Array.of(ML_DSA_44_ENTRY), sha256(publicKey), Uint8Array.of(bump),
-    SystemProgram.programId.toBytes(), utf8ToBytes('ProgramDerivedAddress'),
-  )))
+  const seeds = [utf8ToBytes('typed-signer'), Uint8Array.of(ML_DSA_44_ENTRY), sha256(publicKey), Uint8Array.of(bump)]
+  return PublicKey.createProgramAddressSync(seeds, SystemProgram.programId)
 }
 
 export class SolanaTransaction {

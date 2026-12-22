@@ -76,8 +76,10 @@ describe('v2 transactions (SIMD-0759)', () => {
     expect(() => SolanaTransaction.deserialize(new Uint8Array([...bytes, 0]))).toThrow('Noncanonical')
     const scheme = bytes.slice(); scheme[signatures] = 2
     expect(() => SolanaTransaction.deserialize(scheme)).toThrow('Unknown signature scheme 2')
-    const bump = bytes.slice(); bump[signatures + 66] ^= 1
+    const bump = bytes.slice(); bump[signatures + 66] = typed.bump - 1
     expect(() => SolanaTransaction.deserialize(bump)).toThrow('typed signer')
+    const onCurve = bytes.slice(); onCurve[signatures + 66] = typed.bump + 1
+    expect(() => SolanaTransaction.deserialize(onCurve)).toThrow('off the curve')
     const asV1 = bytes.slice(); asV1[0] = 0x81
     expect(() => SolanaTransaction.deserialize(asV1)).toThrow()
   })

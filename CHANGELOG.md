@@ -3,7 +3,7 @@
 ## 0.14.0 — 未发布（读、代付签 Solana v2 交易；认 ML-DSA-44 authority）
 
 - **`SolanaTransaction` 读写 v2（0x82，SIMD-0759）**：签名区按方案解码（Ed25519 / ML-DSA-44），每把 ML-DSA-44 公钥必须
-  推出它所代表的签名者地址；上限 8192 字节。`sign` / `addSignature` 填 Ed25519 签名者（代付方），不验 ML-DSA 签名。
+  推出它所代表的签名者地址，落在 ed25519 曲线上的 bump 与链上程序一样拒绝；上限 8192 字节。`sign` / `addSignature` 填 Ed25519 签名者（代付方），不验 ML-DSA 签名。
   `version` 与 `SolanaMessage.version` 的类型从 `1` 变为 `1 | 2`；`optimizeV1Transaction` 拒绝 v2。
 - **`compileV2Transaction` 与 `SolanaTransaction.addTypedSignature`**：编译未签的 v2、填入 ML-DSA-44 签名（只查长度，本包没有
   ML-DSA 验签依赖）。ML-DSA-44 签 `message.serialize()`，context 是签名者地址的 32 字节。
