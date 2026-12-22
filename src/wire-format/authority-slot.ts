@@ -28,7 +28,7 @@ export type SigSchemeValue = (typeof SigScheme)[keyof typeof SigScheme];
 
 /** `AuthoritySlot::is_known_scheme`. */
 function isKnownSigScheme(b: number): b is SigSchemeValue {
-  return b === SigScheme.Secp256r1 || b === SigScheme.Ed25519 || b === SigScheme.Webauthn || b === SigScheme.MlDsa44;
+  return (Object.values(SigScheme) as number[]).includes(b);
 }
 
 /**
