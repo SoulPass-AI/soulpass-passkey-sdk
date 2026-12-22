@@ -718,6 +718,7 @@ export async function normalizeDappTransaction(
   const signatures = tx instanceof Transaction ? tx.signatures.map(slot => slot.signature) : tx.signatures
   if (hasSignature(signatures)) throw new Error('Signed dApp transactions cannot be rewrapped')
   if (tx instanceof SolanaTransaction) {
+    if (tx.version !== 1) throw new Error('A dApp transaction cannot be v2: rewrapping it would drop its typed signers')
     payerKey = tx.message.staticAccountKeys[0]
     recentBlockhash = tx.message.recentBlockhash
     instructions = tx.message.instructions()

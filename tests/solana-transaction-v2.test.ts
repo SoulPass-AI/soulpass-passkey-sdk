@@ -5,7 +5,7 @@ import { hexToBytes } from '@noble/hashes/utils'
 import { Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction } from '@solana/web3.js'
 import golden from './fixtures/solana-v2-ml-dsa-44-tx.json'
 import {
-  compileV2Transaction, optimizeV1Transaction, optimizeV2Transaction, SOLANA_SIMULATION_RESOURCES, SolanaTransaction, SolanaTransactionCapacityError, solanaTypedSignerAddress,
+  compileV2Transaction, normalizeDappTransaction, optimizeV1Transaction, optimizeV2Transaction, SOLANA_SIMULATION_RESOURCES, SolanaTransaction, SolanaTransactionCapacityError, solanaTypedSignerAddress,
 } from '../src/solana-transaction'
 
 const sponsor = Keypair.fromSeed(new Uint8Array(32).fill(1))
@@ -96,6 +96,10 @@ describe('v2 transactions (SIMD-0759)', () => {
 
   it('is never recompiled as v1 by the resource optimizer', async () => {
     await expect(optimizeV1Transaction(new Connection('https://rpc.test.invalid'), SolanaTransaction.deserialize(sponsored()))).rejects.toThrow('v1')
+  })
+
+  it('is never rewrapped as a dApp draft, which would drop its typed signers', async () => {
+    await expect(normalizeDappTransaction(unsigned(), new Connection('https://rpc.test.invalid'))).rejects.toThrow('v2')
   })
 
   it('measures an unsigned v2 with its typed signers in place, and refuses one already signed', async () => {
