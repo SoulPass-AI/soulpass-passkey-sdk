@@ -31,9 +31,10 @@ export interface SignedMessageInput {
 
 /**
  * Whether `address` signed `message` for `origin`: the ML-DSA-44 signature is
- * valid, `address` is the main vault of the wallet it names, and the key is an
- * authority of that wallet. The chain says who the authorities are; a wallet
- * not on chain yet has exactly one, the key its address derives from.
+ * valid, `address` is the main vault of the wallet it names, and the key can act
+ * for that wallet alone: it is an authority and the wallet's threshold is 1. The
+ * chain says so; a wallet not on chain yet has exactly one authority, the key its
+ * address derives from.
  *
  * `true` does not prove freshness: put a single-use nonce you issued in the
  * message and consume it here. A failed chain read throws; it is not a `false`.
@@ -53,7 +54,7 @@ export async function verifySignedMessage(
   const slot = mlDsa44SlotKey(parts.publicKey)
   try {
     const state = await getWalletState(connection, wallet)
-    return findAuthority(state, { sigScheme: SigScheme.MlDsa44, pubkey: slot }) !== -1
+    return state.threshold === 1 && findAuthority(state, { sigScheme: SigScheme.MlDsa44, pubkey: slot }) !== -1
   } catch (e) {
     if (!(e instanceof WalletNotDeployedError)) throw e
     return deriveWalletPda(slot).address.equals(wallet)

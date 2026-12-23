@@ -29,10 +29,10 @@ const vault = (index: number) => deriveVaultPda(wallet, index).address
 type Slot = readonly [scheme: number, key: Uint8Array]
 
 /** A wallet account as the program writes it: root = first authority, no recovery pending. */
-function walletAccount(slots: readonly Slot[]) {
+function walletAccount(slots: readonly Slot[], threshold = 1) {
   const data = new Uint8Array(walletAccountSize(slots.length))
   data[0] = 0x57
-  data[34] = 1
+  data[34] = threshold
   data[35] = slots.length
   data[94] = 0xff
   slots.forEach(([scheme, key], i) => data.set([scheme, ...key], 153 + 34 * i))
@@ -62,6 +62,7 @@ const CASES: { name: string; expect: 'valid' | 'invalid' | 'error'; input: typeo
   { name: 'the founding key of an address that only holds SOL', expect: 'valid', input: { ...base, account: { owner: SystemProgram.programId.toBase58(), dataBase64: '' } } },
   { name: 'a second device of the wallet', expect: 'valid', input: { ...base, signature: signature(device), account: walletAccount([[PQ, founder.slot], [PQ, device.slot]]) } },
 
+  { name: 'one key of a wallet that needs two', expect: 'invalid', input: { ...base, account: walletAccount([[PQ, founder.slot], [PQ, device.slot]], 2) } },
   { name: 'the founding key after it was removed', expect: 'invalid', input: { ...base, account: walletAccount([[PQ, device.slot]]) } },
   { name: 'a key that never belonged to the wallet', expect: 'invalid', input: { ...base, signature: signature(device) } },
   { name: 'a key that did not found a wallet not on chain', expect: 'invalid', input: { ...base, signature: signature(device), account: null } },

@@ -6,7 +6,8 @@
   wallet-adapter 钱包一致。原来返回的 WebAuthn 断言由 P-256 passkey 签出，而钱包的 authority 已是 ML-DSA-44 钥，链上没有
   那把 P-256 公钥，第三方无从验证归属；`authenticatorData` / `clientDataJSON` 随之删除。原文（`domainSeparate`）不变。
 - **`verifySignedMessage(connection, { message, origin, address, signature })`（破坏性）**：改为异步，一次验完签名和归属：
-  `address` 是该钱包的主 vault，钥是链上当前的 authority（钱包未上链时，是推出其地址的创世钥）。读链失败抛错，不返回 `false`。
+  `address` 是该钱包的主 vault，钥是链上当前的 authority（钱包未上链时，是推出其地址的创世钥），且
+  threshold 为 1：需要多把钥的钱包，一把钥不能代表它。读链失败抛错，不返回 `false`。
   跨语言向量 `message-signature-vectors.json`。
 - **adapter 能静默重连**：`autoConnect()` 从 localStorage 恢复上次的连接，不开弹窗；adapter 的 `restoreSession` 随之删除
   （核心 `SoulPassWallet.restoreSession` 保留）。
