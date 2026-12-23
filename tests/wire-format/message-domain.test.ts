@@ -2,9 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { sha256 } from '@noble/hashes/sha2';
 
-import { base64urlNoPad } from '../../src/encoding';
 import {
   MESSAGE_DOMAIN,
   domainSeparate,
@@ -25,30 +23,26 @@ const file = JSON.parse(readFileSync(VECTORS, 'utf8')) as {
     origin: string;
     messageHex: string;
     preimageHex: string;
-    challengeHex: string;
-    challengeBase64url: string;
   }[];
 };
 
 describe('message-domain-vectors.json', () => {
   it('sha256 is pinned (soulpass-ai fixtures/message-domain-vectors.json is a byte copy)', () => {
     expect(createHash('sha256').update(readFileSync(VECTORS)).digest('hex')).toBe(
-      '9a45a5ef08252b1f5a60a2634a623f8947f53f66afc29e2291cc48d8dba8b2c0',
+      '03c56766720e27c115263985045f076edbf3e9d1a89e554490c196429217ef12',
     );
   });
 
   it.each(file.vectors)('$name', (v) => {
     const preimage = domainSeparate(v.origin, Buffer.from(v.messageHex, 'hex'));
     expect(hex(preimage)).toBe(v.preimageHex);
-    expect(hex(sha256(preimage))).toBe(v.challengeHex);
-    expect(base64urlNoPad(sha256(preimage))).toBe(v.challengeBase64url);
   });
 
-  it('the same message under two origins has two challenges', () => {
+  it('the same message under two origins has two preimages', () => {
     const [a, b] = file.vectors;
     expect(a.messageHex).toBe(b.messageHex);
     expect(a.origin).not.toBe(b.origin);
-    expect(a.challengeHex).not.toBe(b.challengeHex);
+    expect(a.preimageHex).not.toBe(b.preimageHex);
   });
 });
 

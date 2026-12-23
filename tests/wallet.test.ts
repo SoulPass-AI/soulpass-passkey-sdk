@@ -163,6 +163,16 @@ describe('SoulPassWallet', () => {
       expect(message.payload).toEqual({ message: 'AQID', walletAddress: TEST_STATE, network: 'devnet' })
     })
 
+    it('signMessage resolves with the bytes the popup signed, as one Uint8Array', async () => {
+      const w = connected()
+      const { sendSpy, getOnMessage } = setupPopupSpies(w)
+      const signed = w.signMessage(new Uint8Array([1]))
+      getOnMessage()?.({ type: 'READY' })
+      const { id } = sendSpy.mock.calls[0][0] as { id: string }
+      getOnMessage()?.({ type: 'SIGN_SUCCESS', id, payload: { signature: 'AwQF' } })
+      await expect(signed).resolves.toEqual(new Uint8Array([3, 4, 5]))
+    })
+
     it('sends immediately when send() is called after popup READY', () => {
       const w = connected()
       const { sendSpy, getOnMessage } = setupPopupSpies(w)

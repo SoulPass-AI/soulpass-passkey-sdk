@@ -11,7 +11,6 @@ import {
 } from '@solana/kit'
 import { ed25519 } from '@noble/curves/ed25519'
 import { blake3 } from '@noble/hashes/blake3'
-import { sha256 } from '@noble/hashes/sha2'
 import { bytesToHex, concatBytes, utf8ToBytes } from '@noble/hashes/utils'
 import {
   ComputeBudgetProgram, PublicKey, SystemProgram, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction,
@@ -20,6 +19,9 @@ import {
 } from '@solana/web3.js'
 import { uint8ArrayToBase64 } from './encoding'
 import { bytesEqual, isAllZero } from './wire-format/_bytes'
+import {
+  ML_DSA_44_ENTRY, ML_DSA_44_PUBLIC_KEY_BYTES, ML_DSA_44_SIGNATURE_BYTES, typedSignerSeeds,
+} from './wire-format/typed-signer'
 
 export class SolanaTransactionCapacityError extends Error {
   constructor(message: string) { super(message); this.name = 'SolanaTransactionCapacityError' }
@@ -359,17 +361,13 @@ export class SolanaMessage {
 
 /** SIMD-0759's number for a signer's scheme: the first byte of its entry in a v2 transaction. */
 const ED25519_ENTRY = 0
-const ML_DSA_44_ENTRY = 1
-const ML_DSA_44_PUBLIC_KEY_BYTES = 1312
-const ML_DSA_44_SIGNATURE_BYTES = 2420
 
 /** An ML-DSA-44 key that signs a v2 transaction itself (SIMD-0759). `bump` is part of its signer address. */
 export type SolanaTypedSigner = Readonly<{ publicKey: Uint8Array; bump: number }>
 
 /** The address at which an ML-DSA-44 key signs with `bump`. Throws on a bump that lands on the Ed25519 curve, where it cannot sign. */
 export function solanaTypedSignerAddress({ publicKey, bump }: SolanaTypedSigner): PublicKey {
-  const seeds = [utf8ToBytes('typed-signer'), Uint8Array.of(ML_DSA_44_ENTRY), sha256(publicKey), Uint8Array.of(bump)]
-  return PublicKey.createProgramAddressSync(seeds, SystemProgram.programId)
+  return PublicKey.createProgramAddressSync([...typedSignerSeeds(publicKey), Uint8Array.of(bump)], SystemProgram.programId)
 }
 
 export class SolanaTransaction {

@@ -14,12 +14,11 @@ import { PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js'
 import { SolanaTransaction, normalizeDappTransaction } from '../solana-transaction'
 import { SoulPassWallet } from '../wallet'
 import type {
+  PopupConnectSuccessMessage,
   SoulPassWalletConfig,
   SignTransactionSession,
   SignMessageSession,
   BatchSignTransactionSession,
-  VaultPda,
-  StatePda,
   StatePdaKey,
 } from '../types'
 import { asStatePdaKey } from '../types'
@@ -32,6 +31,31 @@ import { asStatePdaKey } from '../types'
 export { validateVaultPda, validateStatePda } from '../types'
 
 export const SoulPassWalletName = 'SoulPass' as WalletName<'SoulPass'>
+
+/** Two public addresses; `restoreSession` validates what comes back. */
+type Connected = PopupConnectSuccessMessage['payload']
+const CONNECTION_KEY = 'soulpass:adapter-connection'
+
+// Storage can be blocked or absent: the connection then lasts for this page only.
+function readConnection(): Connected | null {
+  try {
+    return JSON.parse(localStorage.getItem(CONNECTION_KEY) ?? 'null') as Connected | null
+  } catch {
+    return null
+  }
+}
+
+function writeConnection({ publicKey, walletAddress, accountAddress }: Connected): void {
+  try {
+    localStorage.setItem(CONNECTION_KEY, JSON.stringify({ publicKey, walletAddress, accountAddress }))
+  } catch { /* see above */ }
+}
+
+function clearConnection(): void {
+  try {
+    localStorage.removeItem(CONNECTION_KEY)
+  } catch { /* see above */ }
+}
 
 export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
   name = SoulPassWalletName
@@ -53,14 +77,8 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
     super()
     this.wallet = new SoulPassWallet(config)
 
-    this.wallet.on('connect', (pk: VaultPda) => {
-      this._publicKey = new PublicKey(pk)
-      const acct = this.wallet.accountAddress
-      this._accountAddress = acct ? asStatePdaKey(new PublicKey(acct)) : null
-      this.emit('connect', this._publicKey)
-    })
-
     this.wallet.on('disconnect', () => {
+      clearConnection()
       this._publicKey = null
       this._accountAddress = null
       this.emit('disconnect')
@@ -80,7 +98,7 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
   }
 
   /** Same gesture-preserving two-phase contract as `beginSignTransaction`, for
-   * WebAuthn-bound message signing. */
+   * message signing. */
   beginSignMessage(): SignMessageSession {
     return this.wallet.beginSignMessage()
   }
@@ -104,7 +122,7 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
    * `predictNextExecuteNonce`; passing `publicKey` / `walletAddress` (which
    * are both the vault PDA) into those silently breaks disc=16 Execute.
    *
-   * Null until `connect()` (or `restoreSession()`) resolves.
+   * Null until `connect()` or `autoConnect()` connects.
    */
   get accountAddress(): StatePdaKey | null {
     return this._accountAddress
@@ -125,38 +143,39 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
   async connect(): Promise<void> {
     this._connecting = true
     try {
-      await this.wallet.connect()
+      const connected = await this.wallet.connect()
+      writeConnection(connected)
+      this.adopt(connected)
     } finally {
       this._connecting = false
     }
+  }
+
+  /**
+   * Reconnect the wallet this page last connected, from its stored addresses.
+   * Never opens the popup: with nothing stored it stays disconnected, like an
+   * extension wallet that no longer trusts the site.
+   */
+  async autoConnect(): Promise<void> {
+    const saved = readConnection()
+    if (this.connected || saved === null) return
+    try {
+      this.wallet.restoreSession(saved)
+    } catch {
+      clearConnection()
+      return
+    }
+    this.adopt(saved)
   }
 
   async disconnect(): Promise<void> {
     this.wallet.disconnect()
   }
 
-  /**
-   * Restore a previously-persisted SoulPass session so that `beginSign*()`
-   * is callable without re-running WebAuthn. Silent: does NOT emit the
-   * `connect` event — page-reload bootstraps should not re-trigger
-   * wallet-adapter `connect` subscribers (they already ran in the original
-   * tab session).
-   *
-   * Trust boundary: `state` may come from sessionStorage (XSS-tamperable)
-   * or dApp user input. The core `SoulPassWallet.restoreSession` validates
-   * it (canonical base58, publicKey === walletAddress, walletAddress is the
-   * main vault of accountAddress) and throws before any
-   * state changes; the same `validateVaultPda` / `validateStatePda` are
-   * exported so dApps can validate at their own persistence boundary too.
-   */
-  restoreSession(state: {
-    publicKey: VaultPda
-    walletAddress: VaultPda
-    accountAddress: StatePda
-  }): void {
-    this.wallet.restoreSession(state)
-    this._publicKey = new PublicKey(state.walletAddress)
-    this._accountAddress = asStatePdaKey(new PublicKey(state.accountAddress))
+  private adopt({ walletAddress, accountAddress }: Connected): void {
+    this._publicKey = new PublicKey(walletAddress)
+    this._accountAddress = asStatePdaKey(new PublicKey(accountAddress))
+    this.emit('connect', this._publicKey)
   }
 
   /**
@@ -187,14 +206,8 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
     return this.wallet.signAndSendTransaction(tx.serialize())
   }
 
-  /**
-   * Returns only the raw WebAuthn assertion signature. A dApp cannot verify
-   * this byte sequence against a Solana Ed25519 public key — passkey-aware
-   * dApps should call `SoulPassWallet.signMessage` directly to also receive
-   * `authenticatorData` + `clientDataJSON` (checked with `verifySignedMessage`).
-   */
+  /** Self-contained signature bytes, not a 64-byte Ed25519 one: check them with `verifySignedMessage`. */
   async signMessage(message: Uint8Array): Promise<Uint8Array> {
-    const result = await this.wallet.signMessage(message)
-    return result.signature
+    return this.wallet.signMessage(message)
   }
 }

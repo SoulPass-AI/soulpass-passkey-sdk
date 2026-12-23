@@ -229,6 +229,8 @@ export {
 export { MESSAGE_DOMAIN, domainSeparate } from './wire-format/message-domain'
 export { verifySignedMessage } from './message-verify'
 export type { SignedMessageInput } from './message-verify'
+export { encodeMessageSignature } from './wire-format/message-signature'
+export type { MessageSignature } from './wire-format/message-signature'
 
 // ── Encoding utilities ───────────────────────────────────────────────────
 export { base64urlNoPad } from './encoding'

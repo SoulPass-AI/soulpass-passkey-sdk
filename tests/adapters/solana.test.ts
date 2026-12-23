@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { describe, it, expect } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { PublicKey } from '@solana/web3.js'
 import { SoulPassWalletAdapter } from '../../src/adapters/solana'
+import { TEST_STATE, TEST_VAULT } from '../helpers'
 
 describe('SoulPassWalletAdapter', () => {
   it('has correct adapter metadata', () => {
@@ -49,28 +50,72 @@ describe('SoulPassWalletAdapter.sendTransaction — dApp input', () => {
   })
 })
 
-describe('SoulPassWalletAdapter.restoreSession — the pair must belong together', () => {
-  it('restores a state PDA with its own main vault, and refuses any other address in its place', async () => {
-    const { Keypair } = await import('@solana/web3.js')
-    const { deriveVaultPda } = await import('../../src/wire-format/pda')
-    const account = Keypair.generate().publicKey
-    const vault = deriveVaultPda(account, 0).address.toBase58()
-    const state = { publicKey: vault, walletAddress: vault, accountAddress: account.toBase58(), session: null } as never
+describe('SoulPassWalletAdapter.autoConnect — reload without a popup', () => {
+  const KEY = 'soulpass:adapter-connection'
+  const pair = { publicKey: TEST_VAULT, walletAddress: TEST_VAULT, accountAddress: TEST_STATE }
+  let store: Map<string, string>
 
+  beforeEach(() => {
+    store = new Map()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  function adapterWithPopup() {
     const adapter = new SoulPassWalletAdapter({ network: 'devnet' })
-    adapter.restoreSession(state)
-    expect(adapter.connected).toBe(true)
-    expect(adapter.publicKey?.toBase58()).toBe(vault)
-    expect(adapter.accountAddress?.toBase58()).toBe(account.toBase58())
+    const connect = vi.spyOn(adapter['wallet'], 'connect').mockImplementation(async () => adapter['wallet']['handleConnectSuccess'](pair as never))
+    const onConnect = vi.fn()
+    adapter.on('connect', onConnect)
+    return { adapter, connect, onConnect }
+  }
 
-    for (const forged of [Keypair.generate().publicKey.toBase58(), deriveVaultPda(account, 1).address.toBase58()]) {
-      const tampered = new SoulPassWalletAdapter({ network: 'devnet' })
-      expect(() => tampered.restoreSession({ publicKey: forged, walletAddress: forged, accountAddress: account.toBase58(), session: null } as never))
-        .toThrow(/not the main vault of accountAddress/)
-      // Refused before anything changed: no half-restored wallet a later beginSign* would accept.
-      expect(tampered.connected).toBe(false)
-      expect(tampered.publicKey).toBeNull()
-      expect(tampered.accountAddress).toBeNull()
-    }
+  it('reconnects what connect() stored, announces it once, and opens nothing', async () => {
+    const first = adapterWithPopup()
+    await first.adapter.connect()
+    expect(first.onConnect).toHaveBeenCalledTimes(1)
+
+    const reloaded = adapterWithPopup()
+    await reloaded.adapter.autoConnect()
+    expect(reloaded.connect).not.toHaveBeenCalled()
+    expect(reloaded.onConnect).toHaveBeenCalledTimes(1)
+    expect(reloaded.adapter.connected).toBe(true)
+    expect(reloaded.adapter.publicKey?.toBase58()).toBe(TEST_VAULT)
+    expect(reloaded.adapter.accountAddress?.toBase58()).toBe(TEST_STATE)
+  })
+
+  it('stays disconnected with nothing stored, and after disconnect()', async () => {
+    const { adapter, connect } = adapterWithPopup()
+    await adapter.autoConnect()
+    expect(adapter.connected).toBe(false)
+    await adapter.connect()
+    await adapter.disconnect()
+    const reloaded = adapterWithPopup()
+    await reloaded.adapter.autoConnect()
+    expect(reloaded.adapter.connected).toBe(false)
+    expect(connect).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['another wallet in place of the vault', JSON.stringify({ ...pair, publicKey: TEST_STATE, walletAddress: TEST_STATE })],
+    ['a value of another shape', '"x"'],
+    ['text that is not JSON', '{'],
+  ])('refuses %s', async (_name, stored) => {
+    store.set(KEY, stored)
+    const { adapter, onConnect } = adapterWithPopup()
+    await adapter.autoConnect()
+    expect(adapter.connected).toBe(false)
+    expect(adapter.publicKey).toBeNull()
+    expect(onConnect).not.toHaveBeenCalled()
+  })
+
+  it('connects for this page when storage is blocked', async () => {
+    vi.stubGlobal('localStorage', undefined)
+    const { adapter } = adapterWithPopup()
+    await adapter.connect()
+    expect(adapter.connected).toBe(true)
   })
 })

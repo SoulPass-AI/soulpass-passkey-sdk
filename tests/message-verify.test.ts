@@ -1,70 +1,127 @@
+// @vitest-environment node
+import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js'
+import { PublicKey, SystemProgram, type AccountInfo, type Connection } from '@solana/web3.js'
 import { describe, expect, it } from 'vitest'
-import { p256 } from '@noble/curves/nist'
-import { sha256 } from '@noble/hashes/sha2'
-import { verifySignedMessage, domainSeparate, base64urlNoPad } from '../src/protocol-entry'
+import { MACHINE_WALLET_PROGRAM_ADDRESS, domainSeparate, encodeMessageSignature, verifySignedMessage } from '../src/protocol-entry'
+import { deriveVaultPda, deriveWalletPda } from '../src/wire-format/pda'
+import { mlDsa44SlotKey } from '../src/wire-format/typed-signer'
+import { SigScheme, walletAccountSize } from '../src/wallet-state'
 
 const enc = new TextEncoder()
-const privateKey = p256.utils.randomSecretKey()
-const publicKey = p256.getPublicKey(privateKey, true)
-const message = enc.encode('app.example wants you to sign in\nNonce: 8f1c2a')
 const origin = 'https://app.example'
+const message = enc.encode('app.example wants you to sign in\nNonce: 8f1c2a')
 
-/** What the wallet popup returns for `message`, with each part overridable. */
-function assertion(over: {
-  client?: Record<string, unknown>
-  rpId?: string
-  flags?: number
-  key?: Uint8Array
-} = {}) {
-  const client = {
-    type: 'webauthn.get',
-    challenge: base64urlNoPad(sha256(domainSeparate(origin, message))),
-    origin: 'https://soulpass.ai',
-    crossOrigin: false,
-    ...over.client,
-  }
-  const clientDataJSON = enc.encode(JSON.stringify(client))
-  const authenticatorData = new Uint8Array([
-    ...sha256(enc.encode(over.rpId ?? 'soulpass.ai')), over.flags ?? 0x05, 0, 0, 0, 1,
-  ])
-  const digest = sha256(new Uint8Array([...authenticatorData, ...sha256(clientDataJSON)]))
-  const signature = p256.sign(digest, over.key ?? privateKey, { prehash: false }).toDERRawBytes()
-  return { message, origin, signature, authenticatorData, clientDataJSON, publicKey }
+function keyOf(seedByte: number) {
+  const { publicKey, secretKey } = ml_dsa44.keygen(new Uint8Array(32).fill(seedByte))
+  const slot = mlDsa44SlotKey(publicKey)
+  // extraEntropy off: the vectors below are reproducible.
+  const sign = (bytes: Uint8Array, context?: Uint8Array) => ml_dsa44.sign(bytes, secretKey, { extraEntropy: false, context })
+  return { publicKey, slot, sign }
+}
+
+const founder = keyOf(1)
+const device = keyOf(2)
+/** Its slot opens with 0x02 or 0x03, so the program would also take those bytes as a P-256 key. */
+const p256Lookalike = keyOf(69)
+const wallet = deriveWalletPda(founder.slot).address
+const vault = (index: number) => deriveVaultPda(wallet, index).address
+
+type Slot = readonly [scheme: number, key: Uint8Array]
+
+/** A wallet account as the program writes it: root = first authority, no recovery pending. */
+function walletAccount(slots: readonly Slot[]) {
+  const data = new Uint8Array(walletAccountSize(slots.length))
+  data[0] = 0x57
+  data[34] = 1
+  data[35] = slots.length
+  data[94] = 0xff
+  slots.forEach(([scheme, key], i) => data.set([scheme, ...key], 153 + 34 * i))
+  data.set(data.subarray(153, 187), 52)
+  return { owner: MACHINE_WALLET_PROGRAM_ADDRESS, dataBase64: Buffer.from(data).toString('base64') }
+}
+
+const signature = (key: typeof founder, over: { sig?: Uint8Array; wallet?: Uint8Array } = {}) =>
+  encodeMessageSignature({
+    wallet: over.wallet ?? wallet.toBytes(),
+    publicKey: key.publicKey,
+    signature: over.sig ?? key.sign(domainSeparate(origin, message)),
+  })
+const edited = (bytes: Uint8Array, at: number, value: number) => {
+  const out = bytes.slice()
+  out[at] = value
+  return out
+}
+
+const PQ = SigScheme.MlDsa44
+const deployed = walletAccount([[PQ, founder.slot]])
+const base = { origin, message, address: vault(0), signature: signature(founder), account: deployed as null | typeof deployed }
+
+const CASES: { name: string; expect: 'valid' | 'invalid' | 'error'; input: typeof base }[] = [
+  { name: 'an authority of a wallet on chain', expect: 'valid', input: base },
+  { name: 'the founding key of a wallet not on chain', expect: 'valid', input: { ...base, account: null } },
+  { name: 'the founding key of an address that only holds SOL', expect: 'valid', input: { ...base, account: { owner: SystemProgram.programId.toBase58(), dataBase64: '' } } },
+  { name: 'a second device of the wallet', expect: 'valid', input: { ...base, signature: signature(device), account: walletAccount([[PQ, founder.slot], [PQ, device.slot]]) } },
+
+  { name: 'the founding key after it was removed', expect: 'invalid', input: { ...base, account: walletAccount([[PQ, device.slot]]) } },
+  { name: 'a key that never belonged to the wallet', expect: 'invalid', input: { ...base, signature: signature(device) } },
+  { name: 'a key that did not found a wallet not on chain', expect: 'invalid', input: { ...base, signature: signature(device), account: null } },
+  { name: 'the same 33 bytes registered under another scheme', expect: 'invalid', input: { ...base, signature: signature(p256Lookalike), account: walletAccount([[PQ, founder.slot], [SigScheme.Webauthn, p256Lookalike.slot]]) } },
+  { name: 'the address of another vault of the wallet', expect: 'invalid', input: { ...base, address: vault(1) } },
+  { name: 'the wallet PDA in place of the address', expect: 'invalid', input: { ...base, address: wallet as PublicKey as typeof base.address } },
+  { name: 'another message', expect: 'invalid', input: { ...base, message: enc.encode('something else') } },
+  { name: 'a signature another site requested', expect: 'invalid', input: { ...base, origin: 'https://other.example' } },
+  { name: 'a signature over the bare message', expect: 'invalid', input: { ...base, signature: signature(founder, { sig: founder.sign(message) }) } },
+  { name: 'a signature under a transaction context', expect: 'invalid', input: { ...base, signature: signature(founder, { sig: founder.sign(domainSeparate(origin, message), new Uint8Array(32).fill(9)) }) } },
+  { name: 'an altered signature', expect: 'invalid', input: { ...base, signature: edited(base.signature, 1400, base.signature[1400]! ^ 1) } },
+  { name: 'another scheme byte', expect: 'invalid', input: { ...base, signature: edited(base.signature, 0, 2) } },
+  { name: 'a truncated signature', expect: 'invalid', input: { ...base, signature: base.signature.slice(0, -1) } },
+  { name: 'an Ed25519-sized signature', expect: 'invalid', input: { ...base, signature: new Uint8Array(64) } },
+
+  { name: 'an account another program owns', expect: 'error', input: { ...base, account: { ...deployed, owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' } } },
+  { name: 'account bytes the program would refuse', expect: 'error', input: { ...base, account: { ...deployed, dataBase64: Buffer.alloc(187, 1).toString('base64') } } },
+]
+
+function chainHolding(at: PublicKey, account: (typeof base)['account']): Connection {
+  return {
+    getAccountInfo: async (asked: PublicKey) => {
+      expect(asked.toBase58()).toBe(at.toBase58())
+      return account && ({ owner: new PublicKey(account.owner), data: Buffer.from(account.dataBase64, 'base64') } as AccountInfo<Buffer>)
+    },
+  } as unknown as Connection
 }
 
 describe('verifySignedMessage', () => {
-  it('accepts a user-verified assertion over the origin-bound message', () => {
-    expect(verifySignedMessage(assertion())).toBe(true)
+  it.each(CASES)('$expect: $name', async ({ expect: outcome, input: { account, ...input } }) => {
+    const verdict = verifySignedMessage(chainHolding(wallet, account), input)
+    if (outcome === 'error') await expect(verdict).rejects.toThrow()
+    else await expect(verdict).resolves.toBe(outcome === 'valid')
   })
 
-  it.each([
-    ['another message', { ...assertion(), message: enc.encode('something else') }],
-    ['a signature another site requested', { ...assertion(), origin: 'https://other.example' }],
-    ['a raw-message challenge (no domain separation)', assertion({ client: { challenge: base64urlNoPad(sha256(message)) } })],
-    ['the unbound v1 preimage', assertion({ client: { challenge: base64urlNoPad(sha256(new Uint8Array([
-      ...enc.encode('\x19SoulPass Signed Message:\n'), message.length, 0, 0, 0, ...message,
-    ]))) } })],
-    ['a webauthn.create ceremony', assertion({ client: { type: 'webauthn.create' } })],
-    ['an origin off the wallet allowlist', assertion({ client: { origin: 'https://evil.example' } })],
-    ['the test wallet on mainnet', assertion({ client: { origin: 'https://test.soulpass.ai' } })],
-    ['a cross-origin ceremony', assertion({ client: { crossOrigin: true } })],
-    ['another rpId', assertion({ rpId: 'evil.example' })],
-    ['no user verification', assertion({ flags: 0x01 })],
-    ['no user presence', assertion({ flags: 0x04 })],
-    ['another key', assertion({ key: p256.utils.randomSecretKey() })],
-    ['a malformed signature', { ...assertion(), signature: new Uint8Array([0x30, 0]) }],
-    ['clientDataJSON that is not JSON', { ...assertion(), clientDataJSON: enc.encode('{') }],
-    ['short authenticatorData', { ...assertion(), authenticatorData: new Uint8Array(36) }],
-  ])('refuses %s', (_name, input) => {
-    expect(verifySignedMessage(input)).toBe(false)
+  it('passes a failed chain read on instead of answering false', async () => {
+    const down = { getAccountInfo: async () => { throw new Error('rpc down') } } as unknown as Connection
+    await expect(verifySignedMessage(down, base)).rejects.toThrow('rpc down')
   })
 
-  it.each(['https://app.example/', 'app.example', 'null'])('throws on the non-origin %s instead of answering false', (bad) => {
-    expect(() => verifySignedMessage({ ...assertion(), origin: bad })).toThrow(TypeError)
+  it.each(['https://app.example/', 'app.example', 'null'])('throws on the non-origin %s', async (bad) => {
+    await expect(verifySignedMessage(chainHolding(wallet, deployed), { ...base, origin: bad })).rejects.toThrow(TypeError)
   })
 
-  it('accepts the test wallet only for a devnet deployment', () => {
-    const input = assertion({ client: { origin: 'https://test.soulpass.ai' } })
-    expect(verifySignedMessage({ ...input, deployment: 'devnet' })).toBe(true)
+  it('message-signature-vectors.json holds these cases (other verifiers copy it byte for byte)', async () => {
+    const hex = (b: Uint8Array) => Buffer.from(b).toString('hex')
+    const file = {
+      description:
+        'What a verifier of SoulPass signMessage must answer. signatureBase64 = 0x03 || wallet PDA(32) || ML-DSA-44 public key(1312) || signature(2420); account = what the chain holds at the wallet PDA (null: nothing). "error" = refuse to answer, never "invalid". Source of truth: soulpass-passkey-sdk tests/message-verify.test.ts.',
+      cases: CASES.map(({ name, expect: outcome, input }) => ({
+        name,
+        expect: outcome,
+        origin: input.origin,
+        messageHex: hex(input.message),
+        address: input.address.toBase58(),
+        wallet: wallet.toBase58(),
+        signatureBase64: Buffer.from(input.signature).toString('base64'),
+        account: input.account,
+      })),
+    }
+    await expect(JSON.stringify(file, null, 2) + '\n').toMatchFileSnapshot('./fixtures/message-signature-vectors.json')
   })
 })

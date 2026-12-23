@@ -258,32 +258,50 @@ import { SoulPassWalletAdapter } from '@soulpass/passkey-sdk/solana-adapter'
 const adapter = new SoulPassWalletAdapter()
 ```
 
+It behaves like an extension wallet: `connect()` opens the popup, and
+`autoConnect()` (what `<WalletProvider autoConnect>` calls on reload) silently
+restores the last connection from localStorage, never opening anything.
+
 One intentional difference: `adapter.signTransaction()` **throws**. SoulPass
-signs and submits in a single WebAuthn-bound step, so there is no "signed but
+signs and submits in a single step, so there is no "signed but
 unsent" transaction to hand back — use `adapter.sendTransaction(tx, connection)`.
 
 ## Verifying a signed message
 
-`signMessage(bytes)` returns a bare WebAuthn assertion (`signature`,
-`authenticatorData`, `clientDataJSON`) over `bytes` **bound to the origin of
-the page that called it**. Verify it on your server, never in the page that
-asked for it:
+`signMessage(bytes)` returns one `Uint8Array` over `bytes` **bound to the origin
+of the page that called it**. Verify it on your server, never in the page that
+asked for it, with the address the user connected:
 
 ```ts
-import { getWalletState, verifySignedMessage, SigScheme } from '@soulpass/passkey-sdk/protocol'
+import { verifySignedMessage } from '@soulpass/passkey-sdk/protocol'
 
-const origin = 'https://app.example' // the page that called signMessage
-const state = await getWalletState(connection, accountAddress)
-const ok = state.authorities
-  .filter((a) => a.sigScheme === SigScheme.Webauthn)
-  .some((a) => verifySignedMessage({ message, origin, ...signed, publicKey: a.pubkey }))
+const ok = await verifySignedMessage(connection, {
+  message,
+  origin: 'https://app.example', // the page that called signMessage
+  address: walletAddress,
+  signature,
+})
 ```
 
-The challenge the passkey signs is `SHA-256(domainSeparate(origin, message))`:
+It is not a 64-byte Ed25519 signature: a SoulPass address is a program address,
+so no key signs for it directly. The bytes name the wallet and carry the key:
+
+```
+0x03 || wallet PDA (32) || ML-DSA-44 public key (1312) || signature (2420)
+```
+
+The key signs, with an empty ML-DSA context,
 
 ```
 '\x19SoulPass Signed Message v2:\n' || u32le(len(origin)) || origin || u32le(len(message)) || message
 ```
+
+and `verifySignedMessage` answers `true` when the signature is valid, `address`
+is the wallet's main vault, and the key is an authority of the wallet: one the
+chain lists, or, for a wallet not on chain yet, the key its address derives
+from. A failed chain read throws; do not treat it as a refusal. A verifier in
+another language checks itself against
+`tests/fixtures/message-signature-vectors.json`.
 
 `origin` is the serialized origin of the page that called `signMessage`
 (`window.location.origin`: scheme, host and non-default port, no trailing
@@ -291,22 +309,12 @@ slash), as the browser reported it to the wallet popup — the wallet never take
 it from anything the page says about itself. Pass your own constant, not one
 the client sent you; if your page and your API live on different origins, pass
 the page's. A value that is not a serialized origin throws `TypeError`. A
-signature another site obtained does not verify for yours. Test vectors:
-`tests/fixtures/message-domain-vectors.json`.
+signature another site obtained does not verify for yours.
 
-`verifySignedMessage` also requires `type: "webauthn.get"`, a wallet `origin`
-in clientDataJSON (`https://soulpass.ai`; pass `deployment: 'devnet'` to also
-accept the test wallet), no `crossOrigin`, the `soulpass.ai` rpIdHash, user
-presence and verification, and a valid P-256 signature.
-
-`true` still leaves two checks to you:
-
-- **Freshness.** The signature replays to your own origin as often as anyone
-  presents it. Put a single-use nonce you issued in every message and consume
-  it when you verify (for example `app.example wants you to sign in\nNonce: <nonce>`).
-- **Which wallet.** The key must be an authority of the wallet you expect: a
-  valid signature under any other key says nothing about that wallet. A wallet
-  not yet on chain has no authority list to read (`WalletNotDeployedError`).
+`true` still leaves **freshness** to you: the signature replays to your own
+origin as often as anyone presents it. Put a single-use nonce you issued in
+every message and consume it when you verify (for example
+`app.example wants you to sign in\nNonce: <nonce>`).
 
 ## The two addresses (you usually need one)
 

@@ -175,15 +175,11 @@ export class SoulPassWallet {
 
   /**
    * Two-phase counterpart of `signMessage` — see `beginSignTransaction` for
-   * timing semantics. Returns base64-decoded WebAuthn fields verbatim.
+   * timing semantics.
    */
   beginSignMessage(): SignMessageSession {
     this.assertConnected()
-    return this.beginSign<{
-      signature: Uint8Array
-      authenticatorData: Uint8Array
-      clientDataJSON: Uint8Array
-    }>(
+    return this.beginSign<Uint8Array>(
       '/wallet/message',
       (id, data: Uint8Array) => ({
         type: 'SIGN_MESSAGE',
@@ -193,16 +189,7 @@ export class SoulPassWallet {
           ...this.signContext,
         },
       }),
-      (msg) => {
-        if (!msg.payload.authenticatorData || !msg.payload.clientDataJSON) {
-          throw new SoulPassError('PROTOCOL_ERROR', 'SIGN_MESSAGE response missing WebAuthn fields')
-        }
-        return {
-          signature: base64ToUint8Array(msg.payload.signature),
-          authenticatorData: base64ToUint8Array(msg.payload.authenticatorData),
-          clientDataJSON: base64ToUint8Array(msg.payload.clientDataJSON),
-        }
-      },
+      (msg) => base64ToUint8Array(msg.payload.signature),
     )
   }
 
@@ -415,17 +402,11 @@ export class SoulPassWallet {
   }
 
   /**
-   * A WebAuthn assertion over `message` bound to this page's origin
-   * (`window.location.origin`): the wallet signs
-   * `SHA-256(domainSeparate(origin, message))` with the origin the browser
-   * reported, so the result verifies only for this origin
-   * (`verifySignedMessage({ origin, ... })`).
+   * Sign `message` with the wallet's ML-DSA-44 key, bound to this page's origin
+   * as the browser reported it to the wallet. The bytes returned carry all that
+   * `verifySignedMessage` needs beside the message, the origin and the address.
    */
-  async signMessage(message: Uint8Array): Promise<{
-    signature: Uint8Array
-    authenticatorData: Uint8Array
-    clientDataJSON: Uint8Array
-  }> {
+  async signMessage(message: Uint8Array): Promise<Uint8Array> {
     return this.beginSignMessage().send(message)
   }
 

@@ -1,14 +1,22 @@
 # Changelog
 
-## 0.14.0 — 未发布（读、代付签 Solana v2 交易；认 ML-DSA-44 authority）
+## 0.14.0 — 未发布（读、代付签 Solana v2 交易；认 ML-DSA-44 authority；第三方能独立验证 signMessage）
 
+- **`signMessage` 返回一个 `Uint8Array`（破坏性）**：`0x03 ‖ 钱包 PDA ‖ ML-DSA-44 公钥 ‖ 签名`，共 3765 字节，形状与其他
+  wallet-adapter 钱包一致。原来返回的 WebAuthn 断言由 P-256 passkey 签出，而钱包的 authority 已是 ML-DSA-44 钥，链上没有
+  那把 P-256 公钥，第三方无从验证归属；`authenticatorData` / `clientDataJSON` 随之删除。原文（`domainSeparate`）不变。
+- **`verifySignedMessage(connection, { message, origin, address, signature })`（破坏性）**：改为异步，一次验完签名和归属：
+  `address` 是该钱包的主 vault，钥是链上当前的 authority（钱包未上链时，是推出其地址的创世钥）。读链失败抛错，不返回 `false`。
+  跨语言向量 `message-signature-vectors.json`。
+- **adapter 能静默重连**：`autoConnect()` 从 localStorage 恢复上次的连接，不开弹窗；adapter 的 `restoreSession` 随之删除
+  （核心 `SoulPassWallet.restoreSession` 保留）。
 - **必须与后端切换同步上线：dual-channel relay 改走 `/api/mailbox/sign-channels/{request,cancel,result}`**，旧路径在新后端
   上是 404；连旧后端时 relay 这条腿不通，只剩弹窗。
 - **`SolanaTransaction` 读写 v2（0x82，SIMD-0759）**：签名区按方案解码（Ed25519 / ML-DSA-44），每把 ML-DSA-44 公钥必须
   推出它所代表的签名者地址，落在 ed25519 曲线上的 bump 与链上程序一样拒绝；上限 8192 字节。`sign` / `addSignature` 填 Ed25519 签名者（代付方），不验 ML-DSA 签名。
   `version` 与 `SolanaMessage.version` 的类型从 `1` 变为 `1 | 2`；`optimizeV1Transaction` 拒绝 v2。
-- **`compileV2Transaction` 与 `SolanaTransaction.addTypedSignature`**：编译未签的 v2、填入 ML-DSA-44 签名（只查长度，本包没有
-  ML-DSA 验签依赖）。ML-DSA-44 签 `message.serialize()`，context 是签名者地址的 32 字节。
+- **`compileV2Transaction` 与 `SolanaTransaction.addTypedSignature`**：编译未签的 v2、填入 ML-DSA-44 签名（只查长度，
+  验签由集群做）。ML-DSA-44 签 `message.serialize()`，context 是签名者地址的 32 字节。
 - **`optimizeV2Transaction`**：在 typed signer 签名之前测资源（v2 的签名盖住资源配置，签后不能再改）。
 - **`SolanaTransaction.id()`**：集群认的交易 ID，v1 是首签名（base58），v2 是消息的 BLAKE3（64 位小写 hex）。
   dual-channel relay 的结果两种都收。

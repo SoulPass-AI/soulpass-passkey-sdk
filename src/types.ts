@@ -263,11 +263,8 @@ export interface SignTransactionSession {
 export type BatchSignTransactionSession = SignTransactionSession
 
 export interface SignMessageSession {
-  send(message: Uint8Array): Promise<{
-    signature: Uint8Array
-    authenticatorData: Uint8Array
-    clientDataJSON: Uint8Array
-  }>
+  /** Resolves with the self-contained signature `verifySignedMessage` takes. */
+  send(message: Uint8Array): Promise<Uint8Array>
   cancel(reason?: string): void
 }
 
@@ -302,13 +299,9 @@ export interface PopupSignSuccessMessage {
      *   signature (base58), or a v2 transaction's message hash (64 lowercase hex) — the tx has
      *   already been submitted by the wallet; this is what a dApp
      *   passes to `connection.confirmTransaction`.
-     * SIGN_MESSAGE: raw WebAuthn assertion signature (base64).
+     * SIGN_MESSAGE: `encodeMessageSignature` bytes (base64).
      */
     signature: string
-    /** SIGN_MESSAGE only: base64 authenticatorData needed to verify the signature. */
-    authenticatorData?: string
-    /** SIGN_MESSAGE only: base64 clientDataJSON needed to verify the signature. */
-    clientDataJSON?: string
   }
 }
 
