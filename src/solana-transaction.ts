@@ -230,7 +230,7 @@ export async function fetchComputeUnitPriceMicroLamports(
 }
 
 function warnZero(error: unknown): bigint {
-  console.warn('[SoulPass SDK] priority fee estimate unavailable; sending at 0 µL/CU:', error instanceof Error ? error.message : error)
+  console.warn('[soulpass SDK] priority fee estimate unavailable; sending at 0 µL/CU:', error instanceof Error ? error.message : error)
   return 0n
 }
 

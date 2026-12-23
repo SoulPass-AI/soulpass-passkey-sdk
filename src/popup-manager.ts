@@ -40,7 +40,7 @@ export class PopupManager {
     const dAppOrigin =
       typeof window !== 'undefined' ? window.location.origin : ''
     if (!dAppOrigin) {
-      throw new SoulPassError('NO_BROWSER', 'SoulPass SDK requires a browser window.')
+      throw new SoulPassError('NO_BROWSER', 'soulpass SDK requires a browser window.')
     }
     // Known-broken embedded webviews can't run the passkey ceremony the popup
     // needs — fail with guidance now, not with a dead popup later.
@@ -56,7 +56,7 @@ export class PopupManager {
     }).userActivation
     if (activation && !activation.isActive) {
       console.warn(
-        '[SoulPass SDK] window.open() called without transient user activation — ' +
+        '[soulpass SDK] window.open() called without transient user activation — ' +
           'the browser may block the popup or downgrade it to a new tab. ' +
           'Call connect() / beginSign*() / beginPayment() synchronously inside a click or pointer ' +
           'event handler (not after an await, and not from an effect).',

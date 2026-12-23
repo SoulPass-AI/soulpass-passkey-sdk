@@ -283,7 +283,7 @@ const ok = await verifySignedMessage(connection, {
 })
 ```
 
-It is not a 64-byte Ed25519 signature: a SoulPass address is a program address,
+It is not a 64-byte Ed25519 signature: a soulpass address is a program address,
 so no key signs for it directly. The bytes name the wallet and carry the key:
 
 ```

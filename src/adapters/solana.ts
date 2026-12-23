@@ -186,7 +186,7 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
    */
   async signTransaction<T extends Transaction | VersionedTransaction>(_transaction: T): Promise<T> {
     throw new WalletSignTransactionError(
-      'SoulPass does not expose signTransaction — use sendTransaction (one-step sign+submit).',
+      'soulpass does not expose signTransaction — use sendTransaction (one-step sign+submit).',
     )
   }
 

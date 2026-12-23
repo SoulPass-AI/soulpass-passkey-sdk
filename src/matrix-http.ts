@@ -34,12 +34,12 @@ export function normalizeWalletOrigin(walletUrl: string): string {
   try {
     url = new URL(walletUrl)
   } catch {
-    throw new TypeError(`[SoulPass SDK] walletUrl is not a valid URL: ${walletUrl}`)
+    throw new TypeError(`[soulpass SDK] walletUrl is not a valid URL: ${walletUrl}`)
   }
   const loopback = LOOPBACK_HOSTS.has(url.hostname)
   if (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) {
     throw new TypeError(
-      '[SoulPass SDK] walletUrl must use HTTPS (HTTP is allowed only on localhost).',
+      '[soulpass SDK] walletUrl must use HTTPS (HTTP is allowed only on localhost).',
     )
   }
   return url.origin
