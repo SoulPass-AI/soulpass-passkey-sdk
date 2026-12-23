@@ -24,6 +24,7 @@
 - **`MachineWalletDisc.ProvideSignerEvidence`（26）、`SigScheme.MlDsa44`（3）**：`parseWalletState` 能读抗量子根的钱包；
   `effectiveAuthorityKey` 对这种槽抛错（槽里是公钥的哈希，不是公钥）。
 - 向量 `solana-v2-ml-dsa-44-tx.json` 逐字节取自 soulpass-swift-sdk。v2 交易还没有在任何集群上实测。
+- **`SoulPassWalletAdapter.icon` 换成 soulpass 的火**：dApp 的钱包列表里显示的那一枚。`name` 是 dApp 认这个钱包的标识，不变。
 
 ## 0.13.0 — 2026-12-16（relay 切到 matrix-market 新 wire；删除 productType）
 

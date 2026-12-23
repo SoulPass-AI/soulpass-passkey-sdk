@@ -1,6 +1,6 @@
-# SoulPass Payments contract
+# soulpass Payments contract
 
-SoulPass exposes two intentional lanes:
+soulpass exposes two intentional lanes:
 
 1. **Wallet lane** — Web3 products build arbitrary transactions and use
    `SoulPassWallet` as their signing/submission port.
@@ -190,7 +190,7 @@ recipient binding. Non-HTTPS origins are rejected except localhost development.
 ### Getting the result on your server (direct mode)
 
 `pay()` resolving is a browser event, and a payer who closes the tab after signing has
-still moved the funds. Pass `webhookUrl` and SoulPass POSTs one signed event per terminal
+still moved the funds. Pass `webhookUrl` and soulpass POSTs one signed event per terminal
 state, retried until your endpoint returns 2xx:
 
 ```ts
@@ -219,7 +219,7 @@ signed bytes, so it cannot be swapped; reject one outside your tolerance.
 the webhook-domain rule is checked against the request `Origin`, which any non-browser
 client can forge. So an attacker can create a direct intent naming *your* `webhookUrl`,
 *your* order id as `reference`, *their own* address as recipient and a one-cent price,
-pay themselves, and SoulPass will deliver a genuinely signed `payment_intent.succeeded`
+pay themselves, and soulpass will deliver a genuinely signed `payment_intent.succeeded`
 to you. The signature proves the payment described in the event happened on-chain — not
 that it is a payment of your order to you. Only your server knows the order, so your
 server must check, every time, before fulfilling:
@@ -270,7 +270,7 @@ respond non-2xx and do not fulfil. The same checks apply to anything you learn t
 amount with your order.
 
 The URL must be on the checkout page's own host, or a subdomain of it. Because that host
-comes from a spoofable `Origin`, the rule only stops casual misuse (pointing SoulPass at
+comes from a spoofable `Origin`, the rule only stops casual misuse (pointing soulpass at
 an arbitrary third-party URL from a real browser); it is **not** proof that the caller
 controls the domain, and it is not what makes an event safe to act on — the checks above
 are. The URL is frozen into that one PaymentIntent and registers nothing.
@@ -304,7 +304,7 @@ The backend snapshots `chainType`, `chainId`, asset address, decimals, gross
 price, merchant net/recipient, and protocol fee/recipient into each settlement
 option. Once issued, these values are immutable.
 
-Direct intents are visibly marked as unverified by the SoulPass wallet, which
+Direct intents are visibly marked as unverified by the soulpass wallet, which
 shows the full destination address before signing. A claimed product name or
 browser-supplied Origin is never presented as verified ownership.
 

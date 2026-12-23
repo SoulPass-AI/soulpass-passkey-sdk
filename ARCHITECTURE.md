@@ -1,6 +1,6 @@
 # Architecture — @soulpass/passkey-sdk
 
-Internal architecture notes: where this SDK sits in the SoulPass system and
+Internal architecture notes: where this SDK sits in the soulpass system and
 the cross-language wire-format contracts it owns. **Integrating a dApp? Start
 with [README.md](./README.md) instead — you don't need anything on this page.**
 
@@ -10,7 +10,7 @@ wire formats**.
 
 ## Where this SDK sits
 
-The SoulPass system has two signer SDKs. They are not two language ports of
+The soulpass system has two signer SDKs. They are not two language ports of
 one SDK — they are **two different signers for the same on-chain
 MachineWallet program**, each owning a different authority slot type:
 
@@ -43,7 +43,7 @@ main bundle):
   `react` is an optional peer dependency.
 - **`./solana-adapter`** — `SoulPassWalletAdapter`
   (the PDA validators are re-exported here for compatibility).
-  `signTransaction()` throws by design: SoulPass signs-and-submits in one
+  `signTransaction()` throws by design: soulpass signs-and-submits in one
   step; dApps use `sendTransaction`.
 - **`./protocol`** — the MachineWallet protocol layer, mirroring
   `machine-wallet/program/src`: program constants and error codes

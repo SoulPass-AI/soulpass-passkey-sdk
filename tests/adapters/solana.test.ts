@@ -14,6 +14,13 @@ describe('SoulPassWalletAdapter', () => {
     expect(adapter.publicKey).toBeNull()
   })
 
+  it('shows the flame on ink in a dApp\'s wallet list', () => {
+    const [head, body] = new SoulPassWalletAdapter().icon.split(',')
+    const svg = Buffer.from(body, 'base64').toString()
+    expect(head).toBe('data:image/svg+xml;base64')
+    expect(svg).toMatch(/^<svg [^>]*aria-label="soulpass">.*fill="#1C1B1A".*fill="#FF7EB6".*<\/svg>$/s)
+  })
+
   it('exposes Wallet Adapter interface methods', () => {
     const adapter = new SoulPassWalletAdapter({ network: 'devnet' })
     expect(typeof adapter.connect).toBe('function')

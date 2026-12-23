@@ -15,8 +15,8 @@ Web2 products pass an amount and receiving addresses to one checkout call.
 
 | Your product | Import | You own |
 |---|---|---|
-| Web3 / arbitrary on-chain actions (for example Tens) | `@soulpass/passkey-sdk` | transaction construction; SoulPass authorizes and submits |
-| Web2 / checkout (for example Siya) | `@soulpass/passkey-sdk/payments` | amount, your order reference, and receiving addresses; SoulPass owns transaction construction and reconciliation |
+| Web3 / arbitrary on-chain actions (for example Tens) | `@soulpass/passkey-sdk` | transaction construction; soulpass authorizes and submits |
+| Web2 / checkout (for example Siya) | `@soulpass/passkey-sdk/payments` | amount, your order reference, and receiving addresses; soulpass owns transaction construction and reconciliation |
 
 Do not make a Web2 checkout learn about RPC nodes, token mints, ATAs,
 blockhashes or Solana instructions. That complexity belongs behind the
@@ -24,9 +24,9 @@ PaymentIntent API.
 
 ## Quickstart (stablecoin payment)
 
-No SoulPass account, API key, client secret, HMAC, or server integration is
-required. Checkout opens one SoulPass-hosted popup; if necessary the user signs
-in or creates a SoulPass payment wallet there, then reviews and approves the
+No soulpass account, API key, client secret, HMAC, or server integration is
+required. Checkout opens one soulpass-hosted popup; if necessary the user signs
+in or creates a soulpass payment wallet there, then reviews and approves the
 best funded chain without a separate wallet-connect step:
 
 ```ts
@@ -46,7 +46,7 @@ payButton.onclick = async () => {
         solana: 'YOUR_SOLANA_ADDRESS',
         evm: 'YOUR_EVM_ADDRESS',
       },
-      // Opaque correlation only. SoulPass does not need your order schema.
+      // Opaque correlation only. soulpass does not need your order schema.
       reference: order.id,
       // Fulfilment signal: one Ed25519-signed POST per terminal state, retried
       // until your server answers 2xx. No secret to configure — verify against
@@ -100,7 +100,7 @@ Verification needs no stored secret — fetch the platform public key once from
 `/v1/payment-webhook-keys`. See
 [PAYMENTS.md](./PAYMENTS.md#getting-the-result-on-your-server-direct-mode).
 
-`solana` and `evm` are family aliases. SoulPass expands them across the
+`solana` and `evm` are family aliases. soulpass expands them across the
 supported mainnets, checks the payer's live USDC balances, prefers Solana, and
 falls back to a funded EVM route. Exact network keys can narrow or override the
 routes. The amount passed to `pay()` is the merchant's purchase price. Any
@@ -262,7 +262,7 @@ It behaves like an extension wallet: `connect()` opens the popup, and
 `autoConnect()` (what `<WalletProvider autoConnect>` calls on reload) silently
 restores the last connection from localStorage, never opening anything.
 
-One intentional difference: `adapter.signTransaction()` **throws**. SoulPass
+One intentional difference: `adapter.signTransaction()` **throws**. soulpass
 signs and submits in a single step, so there is no "signed but
 unsent" transaction to hand back — use `adapter.sendTransaction(tx, connection)`.
 
