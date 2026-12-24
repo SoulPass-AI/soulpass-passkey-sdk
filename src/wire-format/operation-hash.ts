@@ -1,5 +1,5 @@
 /**
- * Execute `operation_hash` — the value WebAuthn signs as challenge. Mirrors
+ * Execute `operation_hash` — what every owner signs for. Mirrors
  * `machine-wallet/program/src/processor/execute.rs::compute_message_hash`
  * (disc=1), `compute_ephemeral_message_hash` (disc=16) and the bounded
  * message (disc=25).
@@ -8,7 +8,7 @@
  * the tag alone (`machine_wallet_execute_v1` /
  * `machine_wallet_execute_ephemeral_v1`).
  *
- * Two distinct tags ensure a challenge signed for the disc=1 path can never
+ * Two distinct tags ensure a message signed for the disc=1 path can never
  * replay against the disc=16 handler. The ephemeral tag also length-prefixes
  * the bump array so two different bump-set sizes can't canonicalise to the same
  * byte sequence.

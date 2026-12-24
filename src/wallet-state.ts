@@ -80,27 +80,6 @@ export function walletAccountSize(authorityCount: number): number {
   return WALLET_HEADER_SIZE + authorityCount * AUTHORITY_SLOT_SIZE
 }
 
-/**
- * Project a stored authority slot onto the byte form its verifier consumes:
- * 32 bytes for `Ed25519` (the trailing storage pad dropped), the full 33 for
- * the P-256 schemes. An ML-DSA-44 slot holds no key, so it has none to return.
- *
- * This lives in the SDK rather than in each caller because it is a property of
- * the on-chain slot layout, not a display choice: passing slot bytes straight
- * to the Ed25519 precompile trips its 32-byte precondition. The Swift SDK
- * carries the same projection as `SignatureScheme.effectivePubkey(fromSlot:)`
- * — keep the two in lockstep.
- *
- * Returns a copy, matching {@link WalletAuthoritySlot.pubkey}'s ownership rule,
- * so mutating the result can't reach back into the parsed state.
- */
-export function effectiveAuthorityKey(slot: WalletAuthoritySlot): Uint8Array {
-  if (slot.sigScheme === SigScheme.MlDsa44) throw new Error('An ML-DSA-44 slot holds a hash of the key, not the key')
-  return slot.sigScheme === SigScheme.Ed25519
-    ? slot.pubkey.slice(0, 32)
-    : slot.pubkey.slice()
-}
-
 /** Decoded MachineWallet account. Returned by {@link parseWalletState}. */
 export interface MachineWalletState {
   bump: number
@@ -162,17 +141,12 @@ const slotEqual = (a: WalletAuthoritySlot, b: WalletAuthoritySlot): boolean =>
   a.sigScheme === b.sigScheme && bytesEqual(a.pubkey, b.pubkey)
 
 /**
- * `AuthoritySlot::is_valid`: a P-256 key must carry a compressed SEC1 prefix
- * (0x02/0x03) and a non-zero x; an Ed25519 key a zero pad byte and a non-zero
- * key. Any hash and bump of an ML-DSA-44 slot are well formed. A format check only, as on chain.
+ * `AuthoritySlot::is_valid`: an Ed25519 key needs a zero pad byte and a non-zero key; any hash and bump of an ML-DSA-44
+ * slot are well formed. A format check only, as on chain.
  */
-function isValidAuthorityKey(slot: WalletAuthoritySlot): boolean {
-  if (slot.sigScheme === SigScheme.MlDsa44) return true
-  const k = slot.pubkey
-  if (slot.sigScheme === SigScheme.Ed25519) {
-    return k[32] === 0 && k.subarray(0, 32).some((b) => b !== 0)
-  }
-  return (k[0] === 0x02 || k[0] === 0x03) && k.subarray(1).some((b) => b !== 0)
+function isValidAuthorityKey({ sigScheme, pubkey }: WalletAuthoritySlot): boolean {
+  if (sigScheme === SigScheme.MlDsa44) return true
+  return pubkey[32] === 0 && !isAllZero(pubkey.subarray(0, 32))
 }
 
 /**
@@ -320,8 +294,8 @@ export async function getWalletState(
  *
  * Why `0n` is the correct fallback for an undeployed wallet
  * --------------------------------------------------------
- * For passkey (WebAuthn) wallets, the soulpass.ai popup lazy-deploys the
- * MachineWallet PDA when it sees a sign request against a missing account:
+ * The soulpass.ai popup lazy-deploys the MachineWallet PDA when it sees a sign
+ * request against a missing account:
  * it submits `CreateWallet` (which initialises `nonce = 0`) and then the
  * dApp's `Execute` in two ordered txs — they can't be bundled because
  * `Execute`'s `operation_hash` is bound to `creation_slot`, which is only

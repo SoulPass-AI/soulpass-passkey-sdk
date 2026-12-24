@@ -33,8 +33,6 @@ export const MAX_EPHEMERAL_SIGNERS = 4;
 export const MAX_BALANCE_BOUNDS = 8;
 /** `instruction::MAX_INNER_INSTRUCTIONS`. */
 export const MAX_INNER_INSTRUCTIONS = 64;
-/** `webauthn::MAX_CLIENT_DATA_JSON_SIZE` (bytes). */
-export const MAX_CLIENT_DATA_JSON_SIZE = 1024;
 
 /** `processor::MAX_SIGNATURE_TTL_SLOTS`: furthest `max_slot` may sit past the current slot. */
 export const MAX_SIGNATURE_TTL_SLOTS = 2_000n;

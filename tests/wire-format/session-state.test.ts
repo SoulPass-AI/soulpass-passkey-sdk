@@ -1,6 +1,6 @@
 /**
  * SessionState ('T') decoding and the liveness predicate, pinned by the
- * program's `session_t_p2_sol_cash1_credit1_sleeve1_passkey_creator` layout vector
+ * program's `session_t_p2_sol_cash1_credit1_sleeve1_ml_dsa_creator` layout vector
  * (`tests/fixtures/layout_kat.json`, a verbatim copy of the program's file).
  *
  * Offsets are written out from `state.rs` (`SessionState`) for P = 2, C = 2:
@@ -37,7 +37,7 @@ const kat = (name: string): LayoutVector => {
   if (!v) throw new Error(`layout_kat.json is missing ${name}`)
   return v
 }
-const SESSION = kat('session_t_p2_sol_cash1_credit1_sleeve1_passkey_creator')
+const SESSION = kat('session_t_p2_sol_cash1_credit1_sleeve1_ml_dsa_creator')
 const field = (name: string): Uint8Array => {
   const f = SESSION.fields.find((x) => x.name === name || x.name.startsWith(`${name} `))
   if (!f) throw new Error(`session vector has no field ${name}`)
@@ -47,7 +47,7 @@ const u64 = (b: Uint8Array, off = 0): bigint => new DataView(b.buffer, b.byteOff
 const view = (d: Uint8Array): DataView => new DataView(d.buffer, d.byteOffset)
 const sessionBytes = (): Uint8Array => hexToBytes(SESSION.bytes_hex)
 const walletState = (): MachineWalletState =>
-  parseWalletState(hexToBytes(kat('wallet_2auth_passkey_root_pending_recovery').bytes_hex))
+  parseWalletState(hexToBytes(kat('wallet_2auth_ml_dsa_root_pending_recovery').bytes_hex))
 
 const OFF = {
   REVOKED: 82,
@@ -63,7 +63,7 @@ const OFF = {
 } as const
 
 describe('parseSessionState — layout KAT (program bytes)', () => {
-  it('decodes session_t_p2_sol_cash1_credit1_sleeve1_passkey_creator field-for-field', () => {
+  it('decodes session_t_p2_sol_cash1_credit1_sleeve1_ml_dsa_creator field-for-field', () => {
     const data = sessionBytes()
     expect(data).toHaveLength(1108)
     expect(sessionAccountSize(2, 2)).toBe(1108)
@@ -83,7 +83,7 @@ describe('parseSessionState — layout KAT (program bytes)', () => {
     expect(s.flags).toBe(1)
     expect(s.allowedPrograms).toEqual([field('allowed_program_0'), field('allowed_program_1')])
     expect(s.mandateHash).toEqual(field('mandate_hash'))
-    expect(s.creator.sigScheme).toBe(SigScheme.Webauthn)
+    expect(s.creator.sigScheme).toBe(SigScheme.MlDsa44)
     expect(s.creator.pubkey).toEqual(field('creator').slice(1))
     expect(s.rentPayer).toEqual(field('rent_payer'))
 

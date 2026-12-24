@@ -436,7 +436,7 @@ describe('authority message guards', () => {
    * would count as an owner's approval.
    */
   it('approval and proof-of-possession never share a hash', () => {
-    const args = { ...base, newSigScheme: 0, newPubkey: pubkey }
+    const args = { ...base, newSigScheme: 3, newPubkey: pubkey }
     expect(hex(computeAddAuthorityMessage({ ...args, newThreshold: 2 }))).not.toBe(
       hex(computeAddAuthorityPopMessage(args)),
     )
@@ -444,12 +444,12 @@ describe('authority message guards', () => {
 
   /** Same payload, different tag: a self-removal can never authorize removing someone else. */
   it('remove_self and remove_other never share a hash', () => {
-    const args = { ...base, sigScheme: 0, pubkey, newThreshold: 1 }
+    const args = { ...base, sigScheme: 3, pubkey, newThreshold: 1 }
     expect(hex(computeRemoveSelfMessage(args))).not.toBe(hex(computeRemoveOtherMessage(args)))
   })
 
   it('propose and execute recovery never share a hash', () => {
-    const args = { ...base, sigScheme: 0, pubkey }
+    const args = { ...base, sigScheme: 3, pubkey }
     expect(hex(computeProposeRecoveryMessage(args))).not.toBe(
       hex(computeExecuteRecoveryMessage(args)),
     )
@@ -488,23 +488,23 @@ describe('authority message guards', () => {
       computeOwnerCloseSessionMessage({ ...base, sessionAuthority: new Uint8Array(33) }),
     ).toThrow(RangeError)
     expect(() =>
-      computeAddAuthorityPopMessage({ ...base, newSigScheme: 0, newPubkey: new Uint8Array(32) }),
+      computeAddAuthorityPopMessage({ ...base, newSigScheme: 3, newPubkey: new Uint8Array(32) }),
     ).toThrow(RangeError)
     expect(() => computeSetThresholdMessage({ ...base, newThreshold: 256 })).toThrow(RangeError)
     expect(() =>
-      computeRemoveOtherMessage({ ...base, sigScheme: 0, pubkey: new Uint8Array(32), newThreshold: 1 }),
+      computeRemoveOtherMessage({ ...base, sigScheme: 3, pubkey: new Uint8Array(32), newThreshold: 1 }),
     ).toThrow(RangeError)
     expect(() =>
       computeRemoveSelfMessage({ ...base, sigScheme: 256, pubkey, newThreshold: 1 }),
     ).toThrow(RangeError)
     expect(() =>
-      computeProposeRecoveryMessage({ ...base, sigScheme: 0, pubkey: new Uint8Array(34) }),
+      computeProposeRecoveryMessage({ ...base, sigScheme: 3, pubkey: new Uint8Array(34) }),
     ).toThrow(RangeError)
     expect(() =>
       computeSetRecoveryThresholdMessage({ ...base, recoveryThreshold: -1 }),
     ).toThrow(RangeError)
     expect(() =>
-      computeRotateRootMessage({ ...base, sigScheme: 2, pubkey: new Uint8Array(32) }),
+      computeRotateRootMessage({ ...base, sigScheme: 3, pubkey: new Uint8Array(32) }),
     ).toThrow(RangeError)
   })
 })

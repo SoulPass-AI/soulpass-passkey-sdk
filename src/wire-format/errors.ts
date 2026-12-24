@@ -10,7 +10,6 @@
 
 export const MachineWalletError = {
   InvalidPrecompileInstruction: 0,
-  PublicKeyMismatch: 1,
   MessageMismatch: 2,
   InvalidNonce: 3,
   InvalidSignatureOffsets: 4,
@@ -44,19 +43,9 @@ export const MachineWalletError = {
   InvalidThreshold: 34,
   AuthorityNotFound: 35,
   InvalidAuthorityPubkey: 36,
-  InvalidWebAuthnAuthData: 40,
-  InvalidWebAuthnClientDataJson: 41,
-  WebAuthnChallengeMismatch: 42,
-  WebAuthnInvalidType: 43,
-  WebAuthnUserNotPresent: 44,
-  WebAuthnDuplicateField: 45,
-  WebAuthnUserNotVerified: 46,
-  WebAuthnRpIdMismatch: 47,
-  WebAuthnOriginMismatch: 49,
   TooManyEphemeralSigners: 51,
   InvalidEphemeralSignerBump: 52,
   EphemeralSignerKeyMismatch: 53,
-  WebAuthnCrossOrigin: 54,
   SignatureExpiryTooFar: 55,
   SessionCashCapExceeded: 56,
   SessionPeriodCapExceeded: 57,
@@ -109,7 +98,7 @@ export type MachineWalletErrorName = keyof typeof MachineWalletError;
 export type MachineWalletErrorCode = (typeof MachineWalletError)[MachineWalletErrorName];
 
 /** Codes whose variants the program removed; `error.rs` forbids reusing them. */
-export const RETIRED_ERROR_CODES: readonly number[] = Object.freeze([13, 26, 48, 50, 61, 66]);
+export const RETIRED_ERROR_CODES: readonly number[] = Object.freeze([1, 13, 26, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 54, 61, 66]);
 
 const NAME_BY_CODE: ReadonlyMap<number, MachineWalletErrorName> = new Map(
   (Object.entries(MachineWalletError) as [MachineWalletErrorName, number][]).map(

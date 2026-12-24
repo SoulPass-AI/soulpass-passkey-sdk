@@ -156,17 +156,14 @@ export function hashWalletOp(
  * CreateWallet: `wallet(32) || max_slot || sig_scheme(1) || authority(33)`.
  *
  * The only signed operation with no creation_slot/counter — the wallet does not
- * exist yet, so there is no lifetime or nonce to bind to. Signing `sig_scheme`
- * prevents a known WebAuthn P-256 pubkey from being front-run into a raw
- * Secp256r1 wallet at the same PDA.
- *
- * This value IS the WebAuthn challenge for CreateWallet.
+ * exist yet, so there is no lifetime or nonce to bind to. `sig_scheme` is signed
+ * because the wallet's address is the same whatever scheme the slot is under.
  */
 export function computeCreateWalletMessage(args: {
   walletPDA: PublicKey;
   maxSlot: bigint;
   sigScheme: number;
-  /** 33-byte compressed P-256 point. */
+  /** The 33 bytes of the owner's slot. */
   authority: Uint8Array;
   deployment: MachineWalletDeployment;
 }): Uint8Array {

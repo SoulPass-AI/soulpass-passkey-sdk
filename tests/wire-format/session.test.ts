@@ -81,7 +81,7 @@ describe('hashSessionData against session_data_kat.json', () => {
       'keccak256(session_authority(32) || expiry_slot_le(8) || vault_index_le(2) || programs_count(1) || programs(32 each) || mandate_hash(32) || creator_sig_scheme(1) || creator_pubkey(33) || flags(1) || cash_count(1) || cash(mint(32) || per_tx_cap_le(8) || period_cap_le(8) || period_slots_le(8) || lifetime_cap_le(8)) each)',
     )
     expect(sessionKat.sol_mint_hex).toBe(hex(NATIVE_SOL_MINT))
-    expect(sessionKat.vectors).toHaveLength(4)
+    expect(sessionKat.vectors).toHaveLength(3)
   })
 
   it.each(sessionKat.vectors.map((v) => [v.name, v] as const))('%s', (_name, v) => {
@@ -173,7 +173,7 @@ describe('sessionParamsValidation', () => {
     vaultIndex: MAIN_VAULT_INDEX,
     allowedPrograms: [new Uint8Array(32).fill(0x51)],
     mandateHash: new Uint8Array(32).fill(0x71),
-    creator: { sigScheme: 0, pubkey: new Uint8Array(33).fill(0x02) },
+    creator: { sigScheme: 3, pubkey: new Uint8Array(33).fill(0x02) },
     flags: 0,
     cash: [sol, usdc],
   }
@@ -248,7 +248,7 @@ describe('sessionParamsValidation', () => {
   })
 
   it('wrong-width fields throw RangeError', () => {
-    expect(() => hashSessionData({ ...base, creator: { sigScheme: 0, pubkey: new Uint8Array(32) } })).toThrow(RangeError)
+    expect(() => hashSessionData({ ...base, creator: { sigScheme: 3, pubkey: new Uint8Array(32) } })).toThrow(RangeError)
     expect(() => hashSessionData({ ...base, cash: [{ ...sol, mint: new Uint8Array(31) }] })).toThrow(RangeError)
     expect(() => hashSessionData({ ...base, mandateHash: new Uint8Array(31) })).toThrow(RangeError)
   })

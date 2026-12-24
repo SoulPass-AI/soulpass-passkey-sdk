@@ -1,14 +1,12 @@
 // @vitest-environment node
 /**
  * Instruction-data builders for every MachineWallet instruction other than
- * Execute / ExecuteWithEphemeralSigners / ProvideWebAuthnEvidence
- * (`execute-ix.ts`) and CreateSession (`session.ts`).
+ * Execute / ExecuteWithEphemeralSigners / ExecuteBounded (`execute-ix.ts`) and
+ * CreateSession (`session.ts`).
  *
- * The six root/recovery/epoch vectors and Execute (disc 1, via
- * `execute-ix.ts`) are pinned byte-for-byte against
- * `tests/fixtures/layout_kat.json`, a verbatim copy of the machine-wallet
- * program's vectors; the rest are pinned to the `instruction.rs` decoder's
- * exact-length checks.
+ * Where `tests/fixtures/layout_kat.json` (a verbatim copy of the machine-wallet
+ * program's vectors) has the instruction it is pinned byte-for-byte; the rest
+ * are pinned to the `instruction.rs` decoder's exact-length checks.
  */
 
 import { readFileSync } from 'node:fs'
@@ -90,6 +88,28 @@ function expectKat(name: string, data: Uint8Array, disc: number) {
 }
 
 describe('builders against layout_kat.json', () => {
+  it('ix_create_wallet_disc0', () => {
+    const { u64, u8, field } = vector('ix_create_wallet_disc0')
+    const data = buildCreateWalletIxData({ maxSlot: u64('max_slot_le'), sigScheme: u8('sig_scheme'), authority: field('pubkey') })
+    expectKat('ix_create_wallet_disc0', data, MachineWalletDisc.CreateWallet)
+  })
+
+  it('ix_add_authority_disc9', () => {
+    const { u64, u8, field } = vector('ix_add_authority_disc9')
+    const data = buildAddAuthorityIxData({
+      maxSlot: u64('max_slot_le'),
+      newSigScheme: u8('sig_scheme'),
+      newPubkey: field('pubkey'),
+      newThreshold: u8('new_threshold'),
+    })
+    expectKat('ix_add_authority_disc9', data, MachineWalletDisc.AddAuthority)
+  })
+
+  it('ix_provide_signer_evidence_disc26 is the discriminator and the message', () => {
+    const { field } = vector('ix_provide_signer_evidence_disc26')
+    expectKat('ix_provide_signer_evidence_disc26', Uint8Array.of(MachineWalletDisc.ProvideSignerEvidence, ...field('message')), 26)
+  })
+
   it('ix_rotate_root_disc17', () => {
     const { u64, u8, field } = vector('ix_rotate_root_disc17')
     const data = buildRotateRootIxData({
@@ -213,11 +233,11 @@ describe('builders pinned to the decoder lengths', () => {
   const view = (d: Uint8Array) => new DataView(d.buffer, d.byteOffset, d.byteLength)
 
   it('CreateWallet: [0] max_slot sig_scheme authority(33) = 43 B', () => {
-    const d = buildCreateWalletIxData({ maxSlot: 7n, sigScheme: 2, authority: pk33 })
+    const d = buildCreateWalletIxData({ maxSlot: 7n, sigScheme: 3, authority: pk33 })
     expect(d).toHaveLength(43)
     expect(d[0]).toBe(0)
     expect(view(d).getBigUint64(1, true)).toBe(7n)
-    expect(d[9]).toBe(2)
+    expect(d[9]).toBe(3)
     expect(d.slice(10)).toEqual(pk33)
   })
 
@@ -262,15 +282,15 @@ describe('builders pinned to the decoder lengths', () => {
   })
 
   it('AddAuthority carries the newThreshold the owners signed (default 0)', () => {
-    const d = buildAddAuthorityIxData({ newSigScheme: 0, newPubkey: pk33, maxSlot: 7n, newThreshold: 2 })
+    const d = buildAddAuthorityIxData({ newSigScheme: 3, newPubkey: pk33, maxSlot: 7n, newThreshold: 2 })
     expect(d[35]).toBe(2)
-    expect(() => buildAddAuthorityIxData({ newSigScheme: 0, newPubkey: pk33, maxSlot: 7n, newThreshold: 256 })).toThrow(
+    expect(() => buildAddAuthorityIxData({ newSigScheme: 3, newPubkey: pk33, maxSlot: 7n, newThreshold: 256 })).toThrow(
       RangeError,
     )
   })
 
   it('RemoveAuthority: [10] sig_scheme pubkey(33) new_threshold max_slot = 44 B', () => {
-    const d = buildRemoveAuthorityIxData({ sigScheme: 2, pubkey: pk33, newThreshold: 3, maxSlot: 7n })
+    const d = buildRemoveAuthorityIxData({ sigScheme: 3, pubkey: pk33, newThreshold: 3, maxSlot: 7n })
     expect(d).toHaveLength(44)
     expect(d[0]).toBe(10)
     expect(d[35]).toBe(3)
@@ -292,14 +312,14 @@ describe('builders pinned to the decoder lengths', () => {
   })
 
   it('rejects wrong-width keys and out-of-range bytes', () => {
-    expect(() => buildCreateWalletIxData({ maxSlot: 1n, sigScheme: 0, authority: key32 })).toThrow(RangeError)
+    expect(() => buildCreateWalletIxData({ maxSlot: 1n, sigScheme: 3, authority: key32 })).toThrow(RangeError)
     expect(() => buildRevokeSessionIxData({ maxSlot: 1n, sessionAuthority: pk33 })).toThrow(RangeError)
-    expect(() => buildRotateRootIxData({ maxSlot: 1n, sigScheme: 0, pubkey: key32 })).toThrow(RangeError)
+    expect(() => buildRotateRootIxData({ maxSlot: 1n, sigScheme: 3, pubkey: key32 })).toThrow(RangeError)
     expect(() => buildSetThresholdIxData({ newThreshold: 256, maxSlot: 1n })).toThrow(RangeError)
     expect(() =>
-      buildRemoveAuthorityIxData({ sigScheme: 0, pubkey: key32, newThreshold: 1, maxSlot: 1n }),
+      buildRemoveAuthorityIxData({ sigScheme: 3, pubkey: key32, newThreshold: 1, maxSlot: 1n }),
     ).toThrow(RangeError)
-    expect(() => buildProposeRecoveryIxData({ sigScheme: 0, pubkey: key32, maxSlot: 1n })).toThrow(RangeError)
+    expect(() => buildProposeRecoveryIxData({ sigScheme: 3, pubkey: key32, maxSlot: 1n })).toThrow(RangeError)
     expect(() => buildCloseWalletIxData({ maxSlot: 1n, vaultIndex: 0, destination: pk33 })).toThrow(RangeError)
   })
 })

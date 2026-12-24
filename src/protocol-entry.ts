@@ -28,7 +28,6 @@ export {
   MAX_EPHEMERAL_SIGNERS,
   MAX_BALANCE_BOUNDS,
   MAX_INNER_INSTRUCTIONS,
-  MAX_CLIENT_DATA_JSON_SIZE,
   MAX_SIGNATURE_TTL_SLOTS,
   MAX_SESSION_LIFETIME_SLOTS,
   RECOVERY_DELAY_SLOTS,
@@ -79,7 +78,6 @@ export {
   walletAccountSize,
   AUTHORITY_PUBKEY_SIZE,
   SigScheme,
-  effectiveAuthorityKey,
   isRoot,
   findAuthority,
 } from './wallet-state'
@@ -163,7 +161,6 @@ export type {
 } from './wire-format/authority-messages'
 export {
   encodeExecute,
-  buildEvidenceIxData,
   encodeRemainingAccounts,
 } from './wire-format/execute-ix'
 export type { ExecuteOperation, EncodedExecute, RemainingAccount } from './wire-format/execute-ix'
@@ -218,14 +215,6 @@ export {
   buildCreateSessionIxData,
 } from './wire-format/session'
 export type { CashMintPolicy, SessionParams } from './wire-format/session'
-export { buildSecp256r1PrecompileIxData } from './wire-format/secp256r1'
-export {
-  SOULPASS_RP_ID,
-  PRODUCTION_WEBAUTHN_ORIGIN,
-  TEST_WEBAUTHN_ORIGIN,
-  allowedWebAuthnOrigins,
-  isAllowedWebAuthnOrigin,
-} from './wire-format/webauthn'
 export { MESSAGE_DOMAIN, domainSeparate } from './wire-format/message-domain'
 export { verifySignedMessage } from './message-verify'
 export type { SignedMessageInput } from './message-verify'
@@ -234,14 +223,6 @@ export type { MessageSignature } from './wire-format/message-signature'
 
 // ── Encoding utilities ───────────────────────────────────────────────────
 export { base64urlNoPad } from './encoding'
-
-// ── P-256 (secp256r1) point + signature primitives ───────────────────────
-export {
-  bytesToBigIntBE,
-  isOnP256Curve,
-  compressP256,
-  derToRawEcdsaSignature,
-} from './p256'
 
 // ── Popup postMessage protocol ───────────────────────────────────────────
 // The popup is the other half of every message the SDK sends, so it consumes

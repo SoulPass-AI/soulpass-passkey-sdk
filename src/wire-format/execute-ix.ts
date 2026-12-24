@@ -8,7 +8,7 @@
  */
 
 import { MachineWalletDisc } from './disc';
-import { MAX_CLIENT_DATA_JSON_SIZE, MAX_INNER_INSTRUCTIONS } from './constants';
+import { MAX_INNER_INSTRUCTIONS } from './constants';
 import {
   computeExecuteBoundedMessage,
   computeExecuteEphemeralMessage,
@@ -23,33 +23,6 @@ import { deriveVaultPda, MACHINE_WALLET_PROGRAM_ID } from './pda';
 import type { FundsNonceBound } from './authority-messages';
 import type { VaultPdaKey } from '../types';
 import { PublicKey } from '@solana/web3.js';
-
-/**
- * Build the data blob for disc=15 `ProvideWebAuthnEvidence`:
- *
- *   [tag(1)=15] [cdj_len(2 u16 LE)] [clientDataJSON(N)]
- *
- * The sidecar carries the JSON the authenticator signed; on-chain
- * `threshold.rs` re-hashes it and matches against the secp256r1 precompile
- * message tail. Empty or oversized `clientDataJSON` is rejected by the
- * program (`MAX_CLIENT_DATA_JSON_SIZE`).
- */
-export function buildEvidenceIxData(clientDataJSON: Uint8Array): Uint8Array {
-  if (clientDataJSON.length === 0) {
-    throw new RangeError('clientDataJSON must be non-empty');
-  }
-  if (clientDataJSON.length > MAX_CLIENT_DATA_JSON_SIZE) {
-    throw new RangeError(
-      `clientDataJSON exceeds on-chain sidecar limit: ` +
-        `${clientDataJSON.length} > ${MAX_CLIENT_DATA_JSON_SIZE} bytes`,
-    );
-  }
-  return concatBytes([
-    Uint8Array.of(MachineWalletDisc.ProvideWebAuthnEvidence),
-    u16LE(clientDataJSON.length),
-    clientDataJSON,
-  ]);
-}
 
 /**
  * Build the data blob for `Execute` (disc=1), `ExecuteWithEphemeralSigners`
@@ -193,7 +166,7 @@ export interface ExecuteOperation extends FundsNonceBound {
  * with `data`; only the fee payer is the caller's.
  */
 export interface EncodedExecute {
-  /** The WebAuthn challenge (`operation_hash`). */
+  /** What every owner signs for (`operation_hash`). */
   operationHash: Uint8Array;
   data: Uint8Array;
   wallet: PublicKey;

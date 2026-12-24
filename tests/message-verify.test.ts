@@ -21,8 +21,6 @@ function keyOf(seedByte: number) {
 
 const founder = keyOf(1)
 const device = keyOf(2)
-/** Its slot opens with 0x02 or 0x03, so the program would also take those bytes as a P-256 key. */
-const p256Lookalike = keyOf(69)
 const wallet = deriveWalletPda(founder.slot).address
 const vault = (index: number) => deriveVaultPda(wallet, index).address
 
@@ -66,7 +64,6 @@ const CASES: { name: string; expect: 'valid' | 'invalid' | 'error'; input: typeo
   { name: 'the founding key after it was removed', expect: 'invalid', input: { ...base, account: walletAccount([[PQ, device.slot]]) } },
   { name: 'a key that never belonged to the wallet', expect: 'invalid', input: { ...base, signature: signature(device) } },
   { name: 'a key that did not found a wallet not on chain', expect: 'invalid', input: { ...base, signature: signature(device), account: null } },
-  { name: 'the same 33 bytes registered under another scheme', expect: 'invalid', input: { ...base, signature: signature(p256Lookalike), account: walletAccount([[PQ, founder.slot], [SigScheme.Webauthn, p256Lookalike.slot]]) } },
   { name: 'the address of another vault of the wallet', expect: 'invalid', input: { ...base, address: vault(1) } },
   { name: 'the wallet PDA in place of the address', expect: 'invalid', input: { ...base, address: wallet as PublicKey as typeof base.address } },
   { name: 'another message', expect: 'invalid', input: { ...base, message: enc.encode('something else') } },

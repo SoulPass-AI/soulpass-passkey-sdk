@@ -2,7 +2,6 @@
 import { describe, it, expect } from 'vitest'
 import { Keypair, PublicKey } from '@solana/web3.js'
 import {
-  buildEvidenceIxData,
   buildExecuteIxData,
   encodeExecute,
   encodeRemainingAccounts,
@@ -12,28 +11,6 @@ import { computeInnerHash } from '../../src/wire-format/inner-hash'
 import { deriveVaultPda } from '../../src/wire-format/pda'
 import { MachineWalletDisc } from '../../src/wire-format/disc'
 import type { InnerInstruction } from '../../src/wire-format/inner-hash'
-
-describe('buildEvidenceIxData', () => {
-  it('emits [disc=15][len u16 LE][cdj]', () => {
-    const cdj = new TextEncoder().encode('{"type":"webauthn.get"}')
-    const data = buildEvidenceIxData(cdj)
-    expect(data[0]).toBe(MachineWalletDisc.ProvideWebAuthnEvidence)
-    const lenLo = data[1]
-    const lenHi = data[2]
-    expect(lenLo + (lenHi << 8)).toBe(cdj.length)
-    expect(data.slice(3)).toEqual(cdj)
-    expect(data.length).toBe(1 + 2 + cdj.length)
-  })
-
-  it('rejects empty clientDataJSON (chain rejects too)', () => {
-    expect(() => buildEvidenceIxData(new Uint8Array())).toThrow(/non-empty/)
-  })
-
-  it('rejects clientDataJSON over the on-chain 1024-byte sidecar cap', () => {
-    expect(() => buildEvidenceIxData(new Uint8Array(1025))).toThrow(/1024/)
-    expect(buildEvidenceIxData(new Uint8Array(1024)).length).toBe(1 + 2 + 1024)
-  })
-})
 
 describe('encodeRemainingAccounts', () => {
   const prog1 = Keypair.generate().publicKey

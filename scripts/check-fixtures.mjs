@@ -7,9 +7,8 @@
  *    `machine-wallet/program/tests/vectors/` (never against another client's
  *    copy — a copy of a copy can agree with itself and still disagree with
  *    the chain);
- *  - the cross-client vectors no program produces (P-256 compression, the v1
- *    and v2 transaction wires) against the sibling soulpass-swift-sdk, which reads
- *    the same files.
+ *  - the cross-client vectors no program produces (the v1 and v2 transaction
+ *    wires) against the sibling soulpass-swift-sdk, which reads the same files.
  *
  * Copies that drift stop proving a cross-language contract and start hiding
  * its absence. Skips a source (exit 0 for it) when its sibling checkout is
@@ -22,8 +21,7 @@ import { resolve } from 'node:path'
 const here = resolve(new URL('.', import.meta.url).pathname)
 const localFixtures = resolve(here, '../tests/fixtures')
 const programVectors = resolve(here, '../../machine-wallet/program/tests/vectors')
-const swiftFixtures = resolve(here, '../../soulpass-swift-sdk/Tests/Fixtures')
-const swiftKitFixtures = resolve(here, '../../soulpass-swift-sdk/Tests/SoulPassKitTests/Fixtures')
+const swiftFixtures = resolve(here, '../../soulpass-swift-sdk/Tests/SoulPassKitTests/Fixtures')
 
 // [fixture, canonical directory, source name]. Extend when a
 // new shared-vector file lands. The machine-wallet KATs keep the program's own
@@ -32,9 +30,8 @@ const SHARED = [
   ['signed_message_kat.json', programVectors, 'machine-wallet'],
   ['session_data_kat.json', programVectors, 'machine-wallet'],
   ['layout_kat.json', programVectors, 'machine-wallet'],
-  ['p256-compression-vectors.json', swiftFixtures, 'soulpass-swift-sdk'],
-  ['solana-v1.json', swiftKitFixtures, 'soulpass-swift-sdk'],
-  ['solana-v2-ml-dsa-44-tx.json', swiftKitFixtures, 'soulpass-swift-sdk'],
+  ['solana-v1.json', swiftFixtures, 'soulpass-swift-sdk'],
+  ['solana-v2-ml-dsa-44-tx.json', swiftFixtures, 'soulpass-swift-sdk'],
 ]
 
 const problems = []

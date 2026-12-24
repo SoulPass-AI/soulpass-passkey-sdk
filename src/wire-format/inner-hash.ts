@@ -2,8 +2,8 @@
  * `inner_hash` byte layout and computation — mirrors
  * `machine-wallet/program/src/processor/execute.rs::validate_and_hash_inner_instructions`.
  *
- * Why this matters: `inner_hash` feeds straight into the WebAuthn challenge
- * (`operation_hash`). A one-byte disagreement between what the popup hashes
+ * Why this matters: `inner_hash` feeds straight into the message the owners
+ * sign (`operation_hash`). A one-byte disagreement between what the popup hashes
  * and what the chain re-hashes turns into `MessageMismatch` at submit time —
  * with no actionable diagnostic. Routing this through the SDK eliminates that
  * class of bug across popup + matrix-contract.
@@ -16,7 +16,7 @@ import { base58ToPubkeyBytes } from './base58';
 /**
  * Inner-instruction account flag bits. **MUST** match
  * `program/src/instruction.rs::AccountEntry::FLAG_*` —
- * mismatched bits surface as either `MessageMismatch` (challenge fail) or
+ * mismatched bits surface as either `MessageMismatch` or
  * `EphemeralSignerKeyMismatch` (CPI fail), both painful to debug.
  */
 export const FLAG_WRITABLE = 0x01;

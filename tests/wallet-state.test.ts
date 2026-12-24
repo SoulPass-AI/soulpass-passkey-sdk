@@ -29,11 +29,8 @@ function makeAccountBody(nonce: bigint): Buffer {
   buf[34] = 1 // threshold
   buf[35] = 1 // authority_count
   buf.writeBigUInt64LE(nonce, 36)
-  // root (52) and authority 0 (153): the same WebAuthn key.
-  for (const off of [52, 153]) {
-    buf[off] = SigScheme.Webauthn
-    buf[off + 1] = 0x02
-  }
+  // root (52) and authority 0 (153): the same key.
+  for (const off of [52, 153]) buf[off] = SigScheme.MlDsa44
   // pending_root (94) EMPTY: 0xFF || 33 zero bytes, recovery_eta (128) = 0.
   buf[94] = 0xff
   buf.fill(0, 95, 136)

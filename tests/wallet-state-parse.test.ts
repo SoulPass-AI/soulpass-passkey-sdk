@@ -15,7 +15,6 @@ import {
   walletAccountSize,
   nextSessionGeneration,
   parseWalletState,
-  effectiveAuthorityKey,
   isRoot,
   findAuthority,
   SigScheme,
@@ -42,8 +41,8 @@ const OFF = {
 } as const
 const SLOT = 34
 
-/** A valid compressed P-256 point (x of the generator), 33 bytes. */
-const P256_KEY = hexToBytes('036b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296')
+/** An ML-DSA-44 slot, `SHA-256(public key) ‖ bump`; its last byte is no Ed25519 pad. */
+const PQ_KEY = new Uint8Array(33).fill(0x42)
 
 /** 33-byte Ed25519 storage form: 32 key bytes + the trailing 0x00 pad. */
 function ed25519SlotForm(fill: number): Uint8Array {
@@ -52,7 +51,7 @@ function ed25519SlotForm(fill: number): Uint8Array {
   return out
 }
 
-const PASSKEY: WalletAuthoritySlot = { sigScheme: SigScheme.Webauthn, pubkey: P256_KEY }
+const PASSKEY: WalletAuthoritySlot = { sigScheme: SigScheme.MlDsa44, pubkey: PQ_KEY }
 const SE_KEY: WalletAuthoritySlot = { sigScheme: SigScheme.Ed25519, pubkey: ed25519SlotForm(0xcd) }
 
 function writeSlot(buf: Uint8Array, off: number, slot: { sigScheme: number; pubkey: Uint8Array }) {
@@ -156,25 +155,19 @@ describe('parseWalletState', () => {
     }
   })
 
-  it('rejects an unknown sig_scheme in any authority slot (silent lock-out guard)', () => {
+  // 0 and 2 were P-256 schemes: a wallet that names one is unreadable, never "a passkey".
+  it.each([0, 2, 4, 99])('rejects sig_scheme %i in any authority slot (silent lock-out guard)', (scheme) => {
     const { data } = makeAccount({ authorities: [PASSKEY, SE_KEY] })
-    data[OFF.AUTHORITIES + SLOT] = 99
-    expect(() => parseWalletState(data)).toThrow(/sig_scheme/i)
-  })
-
-  it('reads a wallet rooted in an ML-DSA-44 key, whose slot holds no key to verify with', () => {
-    const root: WalletAuthoritySlot = { sigScheme: SigScheme.MlDsa44, pubkey: new Uint8Array(33).fill(0xfe) }
-    const s = parseWalletState(makeAccount({ authorities: [root], root }).data)
-    expect(s.root).toEqual(root)
-    expect(() => effectiveAuthorityKey(s.root)).toThrow('hash of the key')
+    data[OFF.AUTHORITIES + SLOT] = scheme
+    expect(() => parseWalletState(data)).toThrow(`Unknown authority slot 1 sig_scheme byte: ${scheme}`)
   })
 
   it('rejects a malformed authority key, as the program deserializer does', () => {
-    const badP256 = makeAccount({ authorities: [PASSKEY, SE_KEY] }).data
-    badP256[OFF.AUTHORITIES + 1] = 0x04 // not a compressed SEC1 prefix
     const badPad = makeAccount({ authorities: [PASSKEY, SE_KEY] }).data
     badPad[OFF.AUTHORITIES + SLOT + 33] = 0x01 // Ed25519 pad byte
-    for (const d of [badP256, badPad]) {
+    const noKey = makeAccount({ authorities: [PASSKEY, SE_KEY] }).data
+    noKey.fill(0, OFF.AUTHORITIES + SLOT + 1)
+    for (const d of [badPad, noKey]) {
       expect(() => parseWalletState(d)).toThrow(/invalid authority pubkey/i)
     }
   })
@@ -220,17 +213,8 @@ describe('parseWalletState', () => {
     const { data } = makeAccount()
     const s = parseWalletState(data)
     data.fill(0)
-    expect(s.authorities[0].pubkey).toEqual(P256_KEY)
-    expect(s.root.pubkey).toEqual(P256_KEY)
-  })
-
-  it('projects each slot onto its verifier form via effectiveAuthorityKey', () => {
-    const s = parseWalletState(makeAccount({ authorities: [PASSKEY, SE_KEY] }).data)
-    expect(effectiveAuthorityKey(s.authorities[0])).toEqual(P256_KEY)
-    expect(effectiveAuthorityKey(s.authorities[1])).toEqual(new Uint8Array(32).fill(0xcd))
-    const projected = effectiveAuthorityKey(s.authorities[0])
-    projected[0] = 0xff
-    expect(s.authorities[0].pubkey[0]).toBe(0x03)
+    expect(s.authorities[0].pubkey).toEqual(PQ_KEY)
+    expect(s.root.pubkey).toEqual(PQ_KEY)
   })
 
   it('isRoot and findAuthority compare (scheme, pubkey)', () => {
@@ -240,10 +224,10 @@ describe('parseWalletState', () => {
     expect(isRoot(s, PASSKEY)).toBe(true)
     expect(isRoot(s, SE_KEY)).toBe(false)
     // Same key bytes under another scheme is a different authority.
-    expect(isRoot(s, { sigScheme: SigScheme.Secp256r1, pubkey: P256_KEY })).toBe(false)
+    expect(isRoot(s, { sigScheme: SigScheme.Ed25519, pubkey: PQ_KEY })).toBe(false)
     expect(findAuthority(s, SE_KEY)).toBe(0)
     expect(findAuthority(s, PASSKEY)).toBe(1)
-    expect(findAuthority(s, { sigScheme: SigScheme.Secp256r1, pubkey: P256_KEY })).toBe(-1)
+    expect(findAuthority(s, { sigScheme: SigScheme.Ed25519, pubkey: PQ_KEY })).toBe(-1)
   })
 })
 
@@ -278,7 +262,7 @@ const slotField = (v: LayoutVector, name: string): WalletAuthoritySlot => {
   return { sigScheme: b[0] as WalletAuthoritySlot['sigScheme'], pubkey: b.slice(1) }
 }
 
-const WALLET_KAT = 'wallet_2auth_passkey_root_pending_recovery'
+const WALLET_KAT = 'wallet_2auth_ml_dsa_root_pending_recovery'
 
 describe('parseWalletState — layout KAT (program bytes)', () => {
   it(`decodes ${WALLET_KAT} field-for-field`, () => {
@@ -306,9 +290,9 @@ describe('parseWalletState — layout KAT (program bytes)', () => {
     expect(s.recoveryThreshold).toBe(katField(v, 'recovery_threshold')[0])
     expect(s.authorities).toEqual([slotField(v, 'authority_0'), slotField(v, 'authority_1')])
 
-    // The root is the passkey (scheme 2) among the two authorities.
+    // The root is the ML-DSA-44 owner among the two authorities.
     const passkey = [slotField(v, 'authority_0'), slotField(v, 'authority_1')].find(
-      (a) => a.sigScheme === SigScheme.Webauthn,
+      (a) => a.sigScheme === SigScheme.MlDsa44,
     )!
     expect(s.root).toEqual(passkey)
     expect(s.root).toEqual(slotField(v, 'root'))
@@ -326,7 +310,7 @@ describe('parseWalletState — layout KAT (program bytes)', () => {
   })
 
   it('never decodes the session KAT image as a wallet', () => {
-    const data = hexToBytes(kat('session_t_p2_sol_cash1_credit1_sleeve1_passkey_creator').bytes_hex)
+    const data = hexToBytes(kat('session_t_p2_sol_cash1_credit1_sleeve1_ml_dsa_creator').bytes_hex)
     expect(() => parseWalletState(data)).toThrow('Unsupported MachineWallet account tag 84')
   })
 
@@ -340,8 +324,8 @@ describe('parseWalletState — layout KAT (program bytes)', () => {
 
   it('rejectsRootNotAnAuthority', () => {
     const data = hexToBytes(kat(WALLET_KAT).bytes_hex)
-    // A valid P-256 key (other parity) that is not on the roster.
-    data[OFF.ROOT + 1] = 0x02
+    // A well-formed key that is not on the roster.
+    data[OFF.ROOT + 1] ^= 1
     expect(() => parseWalletState(data)).toThrow(/root is not one of its authorities/i)
   })
 })

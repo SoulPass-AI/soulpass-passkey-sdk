@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import * as C from '../../src/wire-format/constants'
 
 // Every value mirrors machine-wallet program/src (state.rs, instruction.rs,
-// webauthn.rs, processor/{mod,create_session,recovery}.rs). Pinned as data so
+// processor/{mod,create_session,recovery}.rs). Pinned as data so
 // a drift fails here instead of on chain.
 describe('machine-wallet constants', () => {
   it('account tags', () => {
@@ -20,7 +20,6 @@ describe('machine-wallet constants', () => {
     expect(C.MAX_SLEEVE_MINTS).toBe(16)
     expect(C.MAX_EPHEMERAL_SIGNERS).toBe(4)
     expect(C.MAX_INNER_INSTRUCTIONS).toBe(64)
-    expect(C.MAX_CLIENT_DATA_JSON_SIZE).toBe(1024)
   })
 
   it('slot windows are u64 bigints', () => {

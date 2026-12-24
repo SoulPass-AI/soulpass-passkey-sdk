@@ -35,8 +35,6 @@ export const MachineWalletDisc = {
   SetThreshold: 11,
   /** OwnerCloseSession — authority-governed close of a session account. */
   OwnerCloseSession: 12,
-  /** ProvideWebAuthnEvidence — sidecar carrying clientDataJSON for WebAuthn signers. */
-  ProvideWebAuthnEvidence: 15,
   /**
    * ExecuteWithEphemeralSigners — like Execute, plus 1..=4 per-call bump
    * bytes; the handler `invoke_signed`s each derived PDA so inner CPIs can
@@ -67,9 +65,5 @@ export const MachineWalletDisc = {
 export type MachineWalletDiscValue =
   (typeof MachineWalletDisc)[keyof typeof MachineWalletDisc];
 
-/**
- * Discriminators inside the table's range that the program's dispatcher
- * rejects (`InvalidInstructionData`; `retired_and_unknown_discs_rejected`).
- * They are unassigned and never reused. Nothing in the SDK may emit them.
- */
-export const REJECTED_DISCS: readonly number[] = Object.freeze([13, 14, 18, 19]);
+/** Numbers inside the table's range that the program rejects and never reuses. Nothing in the SDK may emit them. */
+export const REJECTED_DISCS: readonly number[] = Object.freeze([13, 14, 15, 18, 19]);

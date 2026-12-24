@@ -2,9 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { MachineWalletDisc, REJECTED_DISCS } from '../../src/wire-format/disc'
 
 describe('MachineWalletDisc', () => {
-  // Any drift here also moves the WebAuthn challenge bytes and silently breaks
-  // every live signature. Pin the whole table as data so a typo in `disc.ts`
-  // fails CI instead of production.
+  // Pinned as data so a typo in `disc.ts` fails here instead of on chain.
   it('is exactly the on-chain instruction.rs dispatcher table', () => {
     expect(MachineWalletDisc).toEqual({
       CreateWallet: 0,
@@ -20,7 +18,6 @@ describe('MachineWalletDisc', () => {
       RemoveAuthority: 10,
       SetThreshold: 11,
       OwnerCloseSession: 12,
-      ProvideWebAuthnEvidence: 15,
       ExecuteWithEphemeralSigners: 16,
       RotateRoot: 17,
       ProposeRecovery: 20,
@@ -33,8 +30,8 @@ describe('MachineWalletDisc', () => {
     })
   })
 
-  it('lists 13, 14, 18 and 19 as rejected, and none of them is a live disc', () => {
-    expect(REJECTED_DISCS).toEqual([13, 14, 18, 19])
+  it('lists every other number in its range as rejected', () => {
+    expect(REJECTED_DISCS).toEqual([13, 14, 15, 18, 19])
     const live = new Set<number>(Object.values(MachineWalletDisc))
     for (const d of REJECTED_DISCS) expect(live.has(d)).toBe(false)
   })

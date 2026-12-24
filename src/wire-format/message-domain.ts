@@ -21,7 +21,7 @@ export const MESSAGE_DOMAIN = new TextEncoder().encode(
 );
 
 /**
- * Build the preimage that will be SHA-256'd into a WebAuthn challenge:
+ * Build the bytes the wallet's ML-DSA-44 key signs:
  *   MESSAGE_DOMAIN || u32_le(len(origin)) || origin || u32_le(len(message)) || message
  *
  * `origin` is the requesting page's serialized origin (`https://app.example`,

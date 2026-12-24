@@ -8,18 +8,13 @@
 import { AUTHORITY_SLOT_SIZE } from './constants';
 
 /**
- * Authority signature schemes (mirror `state.rs::SIG_SCHEME_*`).
- * The chain routes a stored authority to its verifier by this tag;
- * **registering the wrong scheme silently locks the signer out**, so callers
- * should always use these named values rather than literal `0`/`1`/`2`.
+ * Authority signature schemes (mirror `state.rs::SIG_SCHEME_*`). The chain
+ * routes a stored authority to its verifier by this tag; **registering the
+ * wrong scheme silently locks the signer out**. 0 and 2 are never reused.
  */
 export const SigScheme = {
-  /** Raw P-256 ECDSA — signer signs the 32-byte operation_hash directly. */
-  Secp256r1: 0,
   /** Ed25519 — session keys + Ed25519 hardware. */
   Ed25519: 1,
-  /** P-256 ECDSA via WebAuthn envelope — chain expects `auth_data ‖ sha256(cdj)`. */
-  Webauthn: 2,
   /** ML-DSA-44 — the key signs the transaction itself, as a v2 typed signer; no detached evidence. */
   MlDsa44: 3,
 } as const;
@@ -32,12 +27,10 @@ function isKnownSigScheme(b: number): b is SigSchemeValue {
 }
 
 /**
- * One decoded authority slot. `pubkey` is the raw 33-byte STORAGE form, which
- * is layout, not the key itself: `Secp256r1`/`Webauthn` slots hold a genuine
- * SEC1-compressed P-256 key, while `Ed25519` slots hold a 32-byte key padded
- * with a trailing `0x00`, and `MlDsa44` slots hold `SHA-256(public key) ‖ bump`,
- * from which the signer address derives. Use `effectiveAuthorityKey` to cross from storage
- * form to the bytes a verifier actually consumes.
+ * One decoded authority slot. `pubkey` is the raw 33-byte STORAGE form, not
+ * the key itself: an `Ed25519` slot holds the 32-byte key and a trailing
+ * `0x00`, an `MlDsa44` slot `SHA-256(public key) ‖ bump`, from which the
+ * signer address derives.
  */
 export interface WalletAuthoritySlot {
   sigScheme: SigSchemeValue;

@@ -66,8 +66,8 @@ export interface SessionParams {
   mandateHash: Uint8Array;
   /**
    * The authority slot creating the session; it must be a current wallet
-   * authority and must itself sign. `sigScheme`: 0 secp256r1, 1 ed25519,
-   * 2 webauthn. `pubkey`: 33 bytes (an Ed25519 key is 32 bytes + one 0x00 pad).
+   * authority and must itself sign. `sigScheme`: a `SigScheme`. `pubkey`: the
+   * slot's 33 bytes.
    */
   creator: { sigScheme: number; pubkey: Uint8Array };
   /** Session flag bits; only `SESSION_FLAGS_KNOWN` bits are accepted. */

@@ -12,7 +12,7 @@ describe('MachineWalletError', () => {
   it('pins anchor codes', () => {
     expect(MachineWalletError.InvalidPrecompileInstruction).toBe(0)
     expect(MachineWalletError.InvalidAuthorityPubkey).toBe(36)
-    expect(MachineWalletError.InvalidWebAuthnAuthData).toBe(40)
+    expect(MachineWalletError.TooManyEphemeralSigners).toBe(51)
     expect(MachineWalletError.RootRequired).toBe(62)
     expect(MachineWalletError.SessionEpochStale).toBe(70)
     expect(MachineWalletError.SessionSolBudgetMissing).toBe(75)
@@ -21,7 +21,7 @@ describe('MachineWalletError', () => {
   })
 
   it('retired codes are listed and absent from the table', () => {
-    expect(RETIRED_ERROR_CODES).toEqual([13, 26, 48, 50, 61, 66])
+    expect(RETIRED_ERROR_CODES).toEqual([1, 13, 26, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 54, 61, 66])
     for (const c of RETIRED_ERROR_CODES) expect(codes).not.toContain(c)
   })
 
@@ -31,8 +31,6 @@ describe('MachineWalletError', () => {
   })
 
   it('every code 0..77 is either live, retired, or in the 37..39 gap — never both', () => {
-    // error.rs jumps from 36 (InvalidAuthorityPubkey) to 40 (InvalidWebAuthnAuthData);
-    // 37..39 were never assigned.
     const unassigned = [37, 38, 39]
     for (let c = 0; c <= 77; c++) {
       const live = codes.includes(c)

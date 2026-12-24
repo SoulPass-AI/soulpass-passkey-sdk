@@ -9,7 +9,9 @@ import { keccak_256 } from '@noble/hashes/sha3'
 import { hexToBytes } from '@noble/hashes/utils'
 import { deriveWalletPda, deriveVaultPda, deriveSessionPda } from '../../src/wire-format/pda'
 import { MAIN_VAULT_INDEX, SESSION_SEED, VAULT_SEED, WALLET_SEED } from '../../src/wire-format/constants'
+import { mlDsa44SlotKey } from '../../src/wire-format/typed-signer'
 import { MACHINE_WALLET_PROGRAM_ADDRESS } from '../../src/protocol'
+import { solanaTypedSignerAddress } from '../../src/solana-transaction'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const layoutKat = JSON.parse(
@@ -19,9 +21,10 @@ const layoutKat = JSON.parse(
 const PROGRAM_ID = new PublicKey(MACHINE_WALLET_PROGRAM_ADDRESS)
 const enc = new TextEncoder()
 
-// A fixed passkey authority: the 33-byte compressed P-256 generator (the KAT root's pubkey).
-const AUTHORITY33 = hexToBytes(
-  '036b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296',
+/** The 33 slot bytes of the KAT's ML-DSA-44 owner. */
+const AUTHORITY33 = Uint8Array.of(
+  ...katField('ml_dsa_44_owner_derivation', 'public_key_sha256'),
+  ...katField('ml_dsa_44_owner_derivation', 'bump'),
 )
 
 function katField(vector: string, field: string): Uint8Array {
@@ -31,10 +34,20 @@ function katField(vector: string, field: string): Uint8Array {
   return hexToBytes(f.hex)
 }
 
+it('KAT ml_dsa_44_owner_derivation: a public key gives its slot, its signer, its wallet and that wallet\'s main account', () => {
+  const field = (name: string) => katField('ml_dsa_44_owner_derivation', name)
+  const publicKey = new Uint8Array(1312).fill(field('public_key_byte')[0]!)
+  expect(mlDsa44SlotKey(publicKey)).toEqual(AUTHORITY33)
+  expect(solanaTypedSignerAddress({ publicKey, bump: field('bump')[0]! }).toBytes()).toEqual(field('typed_signer'))
+  const wallet = deriveWalletPda(AUTHORITY33).address
+  expect(wallet.toBytes()).toEqual(field('wallet'))
+  expect(deriveVaultPda(wallet, MAIN_VAULT_INDEX).address.toBytes()).toEqual(field('vault_0'))
+})
+
 describe('deriveWalletPda', () => {
   it('KAT wallet_id is a valid [WALLET_SEED, id] seed set', () => {
-    const walletId = katField('wallet_2auth_passkey_root_pending_recovery', 'wallet_id')
-    const bump = katField('wallet_2auth_passkey_root_pending_recovery', 'bump')
+    const walletId = katField('wallet_2auth_ml_dsa_root_pending_recovery', 'wallet_id')
+    const bump = katField('wallet_2auth_ml_dsa_root_pending_recovery', 'bump')
     expect(walletId).toHaveLength(32)
     expect(bump).toHaveLength(1)
     // The KAT id and bump are synthetic layout bytes, not a real derivation:

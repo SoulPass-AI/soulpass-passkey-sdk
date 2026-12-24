@@ -1,8 +1,7 @@
 /**
  * Instruction `data` builders for every MachineWallet instruction not covered
- * by `execute-ix.ts` (Execute, ExecuteWithEphemeralSigners,
- * ProvideWebAuthnEvidence) or `session.ts` (CreateSession), plus the account
- * order of each handler.
+ * by `execute-ix.ts` (Execute, ExecuteWithEphemeralSigners, ExecuteBounded) or
+ * `session.ts` (CreateSession), plus the account order of each handler.
  *
  * Mirrors the decoders in `machine-wallet/program/src/instruction.rs`
  * byte-for-byte; the decoder checks exact lengths, so a wrong width here is a

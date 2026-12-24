@@ -20,7 +20,7 @@ export function base64ToUint8Array(base64: string): Uint8Array {
   return bytes;
 }
 
-/** RFC 4648 §5 base64url without padding — the exact form webauthn.rs expects. */
+/** RFC 4648 §5 base64url without padding. */
 export function base64urlNoPad(bytes: Uint8Array): string {
   return uint8ArrayToBase64(bytes)
     .replace(/\+/g, '-')

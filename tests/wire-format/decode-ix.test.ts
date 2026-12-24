@@ -154,7 +154,7 @@ describe('decodeCreateSessionIxData', () => {
     vaultIndex: 2,
     allowedPrograms: [new Uint8Array(32).fill(9)],
     mandateHash: new Uint8Array(32).fill(1),
-    creator: { sigScheme: 2, pubkey: new Uint8Array(33).fill(3) },
+    creator: { sigScheme: 3, pubkey: new Uint8Array(33).fill(3) },
     flags: 1,
     cash: [{ mint: NATIVE_SOL_MINT, perTxCap: 1n, periodCap: 2n, periodSlots: 3n, lifetimeCap: 4n }],
   }
