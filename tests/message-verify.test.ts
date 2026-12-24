@@ -64,6 +64,8 @@ const CASES: { name: string; expect: 'valid' | 'invalid' | 'error'; input: typeo
   { name: 'the founding key after it was removed', expect: 'invalid', input: { ...base, account: walletAccount([[PQ, device.slot]]) } },
   { name: 'a key that never belonged to the wallet', expect: 'invalid', input: { ...base, signature: signature(device) } },
   { name: 'a key that did not found a wallet not on chain', expect: 'invalid', input: { ...base, signature: signature(device), account: null } },
+  // An Ed25519 slot ends in a zero byte, so this is all of a key's slot that can stand under scheme 1.
+  { name: 'the same key bytes registered under another scheme', expect: 'invalid', input: { ...base, signature: signature(device), account: walletAccount([[PQ, founder.slot], [SigScheme.Ed25519, edited(device.slot, 32, 0)]]) } },
   { name: 'the address of another vault of the wallet', expect: 'invalid', input: { ...base, address: vault(1) } },
   { name: 'the wallet PDA in place of the address', expect: 'invalid', input: { ...base, address: wallet as PublicKey as typeof base.address } },
   { name: 'another message', expect: 'invalid', input: { ...base, message: enc.encode('something else') } },
@@ -93,6 +95,11 @@ describe('verifySignedMessage', () => {
     const verdict = verifySignedMessage(chainHolding(wallet, account), input)
     if (outcome === 'error') await expect(verdict).rejects.toThrow()
     else await expect(verdict).resolves.toBe(outcome === 'valid')
+  })
+
+  it.each([0, SigScheme.Ed25519, 2])('never takes the key whose whole slot is listed under scheme %i', async (scheme) => {
+    const account = walletAccount([[PQ, founder.slot], [scheme, device.slot]])
+    await expect(verifySignedMessage(chainHolding(wallet, account), { ...base, signature: signature(device) })).rejects.toThrow(/slot 1/)
   })
 
   it('passes a failed chain read on instead of answering false', async () => {

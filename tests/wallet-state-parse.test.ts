@@ -160,6 +160,11 @@ describe('parseWalletState', () => {
     expect(() => parseWalletState(data)).toThrow(`Unknown authority slot 1 sig_scheme byte: ${scheme}`)
   })
 
+  it('takes any 33 bytes as an ML-DSA-44 slot, as the program deserializer does: they are a hash', () => {
+    const zero: WalletAuthoritySlot = { sigScheme: SigScheme.MlDsa44, pubkey: new Uint8Array(33) }
+    expect(parseWalletState(makeAccount({ authorities: [zero], root: zero }).data).root).toEqual(zero)
+  })
+
   it('rejects a malformed authority key, as the program deserializer does', () => {
     const badPad = makeAccount({ authorities: [PASSKEY, SE_KEY] }).data
     badPad[OFF.AUTHORITIES + SLOT + 33] = 0x01 // Ed25519 pad byte
@@ -215,17 +220,17 @@ describe('parseWalletState', () => {
     expect(s.root.pubkey).toEqual(PQ_KEY)
   })
 
-  it('isRoot and findAuthority compare (scheme, pubkey)', () => {
-    const s = parseWalletState(
-      makeAccount({ authorities: [SE_KEY, PASSKEY], root: PASSKEY }).data,
-    )
-    expect(isRoot(s, PASSKEY)).toBe(true)
-    expect(isRoot(s, SE_KEY)).toBe(false)
-    // Same key bytes under another scheme is a different authority.
-    expect(isRoot(s, { sigScheme: SigScheme.Ed25519, pubkey: PQ_KEY })).toBe(false)
-    expect(findAuthority(s, SE_KEY)).toBe(0)
-    expect(findAuthority(s, PASSKEY)).toBe(1)
-    expect(findAuthority(s, { sigScheme: SigScheme.Ed25519, pubkey: PQ_KEY })).toBe(-1)
+  it('isRoot and findAuthority compare (scheme, pubkey): the same 33 bytes under the other scheme are another authority', () => {
+    for (const root of [PASSKEY, SE_KEY]) {
+      const s = parseWalletState(makeAccount({ authorities: [SE_KEY, PASSKEY], root }).data)
+      const other = root === PASSKEY ? SE_KEY : PASSKEY
+      expect(isRoot(s, root)).toBe(true)
+      expect(isRoot(s, other)).toBe(false)
+      expect(isRoot(s, { ...root, sigScheme: other.sigScheme })).toBe(false)
+      expect(findAuthority(s, SE_KEY)).toBe(0)
+      expect(findAuthority(s, PASSKEY)).toBe(1)
+      expect(findAuthority(s, { ...root, sigScheme: other.sigScheme })).toBe(-1)
+    }
   })
 })
 
