@@ -93,8 +93,6 @@ export function priorityFeeLamportsFromPrice(computeUnitPriceMicroLamports: stri
   return total > MAX_PRIORITY_FEE_LAMPORTS ? MAX_PRIORITY_FEE_LAMPORTS : total
 }
 
-// ── Priority-fee price (D6) ─────────────────────────────────────────────────
-
 /** Ceiling on an estimated price, µL/CU. An explicit caller price is clamped only by the total cap. */
 export const MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS = 1_000_000n
 /** A v1 transaction carries at most 64 accounts (Helius itself accepts up to 500 `accountKeys`). */
@@ -580,8 +578,6 @@ export function simulateV1Transaction(connection: Connection, transaction: Solan
   return simulate.call(connection, transaction, config)
 }
 
-// ── External wallets (Phantom, Wallet Standard) ─────────────────────────────
-
 /** The transaction formats an external wallet can be handed, best first. */
 export type ExternalWalletTransactionVersion = 1 | 0 | 'legacy'
 
@@ -679,8 +675,6 @@ export function compileExternalWalletTransaction(args: {
   if (size > SOLANA_LEGACY_TRANSACTION_MAX_BYTES) throw tooLarge()
   return { version, transaction }
 }
-
-// ── dApp input to the SoulPass wallet ───────────────────────────────────────
 
 /** What a dApp may hand the wallet: a web3 draft, legacy / v0 / v1 bytes or objects. */
 export type DappTransactionInput = Transaction | VersionedTransaction | SolanaTransaction | Uint8Array

@@ -59,8 +59,6 @@ function keyThresholdMaxSlot(
   ]);
 }
 
-// ── Account tables ────────────────────────────────────────────────────────
-
 /**
  * The shared prefix of every authority-governed instruction
  * (`processor/mod.rs::load_governed`) except RevokeSession, whose wallet is
@@ -95,8 +93,6 @@ export const EXECUTE_ACCOUNTS = [...GOVERNED_ACCOUNTS, 'vault (w)', '…remainin
  * the de-duplicated remaining accounts (`encodeRemainingAccounts`) follow.
  */
 export const SESSION_EXECUTE_ACCOUNTS = ['session (w)', 'wallet', 'authority (s)', 'vault (w)', '…remaining'] as const;
-
-// ── Builders ──────────────────────────────────────────────────────────────
 
 /** CreateWallet (0): `[0] || max_slot || sig_scheme(1) || authority(33)` — 43 B. */
 export function buildCreateWalletIxData(args: {

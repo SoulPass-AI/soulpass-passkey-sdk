@@ -23,7 +23,6 @@ import type {
 } from '../types'
 import { asStatePdaKey } from '../types'
 
-// --- Trust-boundary validators ---
 //
 // Re-exported from core (they no longer need `PublicKey`): pass any base58
 // PDA that enters from an untrusted source through one of these before it

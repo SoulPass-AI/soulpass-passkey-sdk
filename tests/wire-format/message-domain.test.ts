@@ -12,9 +12,7 @@ import { u32LE } from '../../src/wire-format/_bytes';
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 const enc = new TextEncoder();
 
-// ============================================================================
 // Shared vectors — the web wallet popup pins the same file byte for byte
-// ============================================================================
 
 const VECTORS = resolve(import.meta.dirname, '../fixtures/message-domain-vectors.json');
 const file = JSON.parse(readFileSync(VECTORS, 'utf8')) as {
@@ -46,9 +44,7 @@ describe('message-domain-vectors.json', () => {
   });
 });
 
-// ============================================================================
 // MESSAGE_DOMAIN — bit-level constant, any drift breaks every dApp verifier
-// ============================================================================
 
 describe('MESSAGE_DOMAIN', () => {
   it('is the versioned EIP-191-style namespace, byte for byte', () => {
@@ -59,9 +55,7 @@ describe('MESSAGE_DOMAIN', () => {
   });
 });
 
-// ============================================================================
 // domainSeparate — origin-bound, length-prefixed preimage
-// ============================================================================
 
 describe('domainSeparate', () => {
   const D = MESSAGE_DOMAIN.length;

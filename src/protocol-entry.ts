@@ -1,4 +1,3 @@
-// ─────────────────────────────────────────────────────────────────────────
 // @soulpass/passkey-sdk/protocol — MachineWallet protocol layer.
 //
 // The TypeScript single source of truth for MachineWallet wire formats,
@@ -6,9 +5,7 @@
 // integrations never need this entry — it exists for the popup, for
 // advanced flows (ephemeral signers, nonce prediction), and for keeping
 // TS / Swift / Rust byte-identical (see ARCHITECTURE.md).
-// ─────────────────────────────────────────────────────────────────────────
 
-// ── Deployment + client signing-window policy ────────────────────────────
 export {
   MACHINE_WALLET_PROGRAM_ADDRESS,
   MAX_SLOT_WINDOW,
@@ -16,7 +13,6 @@ export {
   ADD_AUTHORITY_CEREMONY_SLOT_WINDOW,
 } from './protocol'
 
-// ── Program constants (each mirrors one line of machine-wallet) ──────────
 export {
   WALLET_ACCOUNT_TAG,
   SESSION_ACCOUNT_TAG,
@@ -33,11 +29,9 @@ export {
 } from './wire-format/constants'
 export { describeMachineWalletError } from './wire-format/errors'
 
-// ── PDA derivation ───────────────────────────────────────────────────────
 export { deriveWalletPda, deriveVaultPda, deriveSessionPda } from './wire-format/pda'
 export { deriveEphemeralSigners, EPHEMERAL_SIGNER_SEED_PREFIX } from './ephemeral-signers'
 
-// ── On-chain account state ───────────────────────────────────────────────
 export {
   predictNextExecuteNonce,
   parseWalletState,
@@ -52,7 +46,6 @@ export { assertGovernanceQuorum } from './governance-quorum'
 export { parseSessionState, sessionAccountSize, isSessionLive } from './wire-format/session-state'
 export type { SessionState } from './wire-format/session-state'
 
-// ── Instructions and the messages their owners sign ──────────────────────
 export { MachineWalletDisc } from './wire-format/disc'
 export { computeInnerHash } from './wire-format/inner-hash'
 export type { InnerInstruction } from './wire-format/inner-hash'
@@ -97,13 +90,11 @@ export {
   buildBumpEpochIxData,
 } from './wire-format/instructions'
 
-// ── signMessage: making and verifying one ────────────────────────────────
 export { domainSeparate } from './wire-format/message-domain'
 export { encodeMessageSignature } from './wire-format/message-signature'
 export { verifySignedMessage } from './message-verify'
 export type { SignedMessageInput } from './message-verify'
 
-// ── Popup postMessage protocol ───────────────────────────────────────────
 // The popup is the other half of every message the SDK sends, so it consumes
 // these instead of re-declaring them. Hand-mirrored envelopes are how a new
 // message type (PAYMENT_PREPARING) ends up handled on one side only.
@@ -113,5 +104,4 @@ export type {
   SDKPaymentExecuteMessage,
 } from './types'
 
-// ── Payment attempt binding (signed into every payment operation) ────────
 export { paymentReferenceFor, paymentMarkerCall, paymentMemoData } from './payment-binding'

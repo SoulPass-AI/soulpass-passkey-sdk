@@ -234,7 +234,6 @@ describe('parseWalletState', () => {
   })
 })
 
-// ── machine-wallet layout KAT ────────────────────────────────────────────
 //
 // `tests/fixtures/layout_kat.json` is a verbatim copy of the program's vector
 // file of the same name.

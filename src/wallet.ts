@@ -95,8 +95,6 @@ export class SoulPassWallet {
     this.signChannel = new SignChannelClient(apiUrl)
   }
 
-  // --- Public state ---
-
   get connected(): boolean { return this._connected }
   /** Vault PDA — wallet-adapter idiomatic alias of {@link walletAddress}. */
   get publicKey(): VaultPda | null { return this._walletAddress }
@@ -108,8 +106,6 @@ export class SoulPassWallet {
    * derivation; **never the same as `walletAddress`** (vault PDA).
    */
   get accountAddress(): StatePda | null { return this._accountAddress }
-
-  // --- Public methods ---
 
   async connect(): Promise<ConnectResult> {
     return new Promise((resolve, reject) => {
@@ -456,8 +452,6 @@ export class SoulPassWallet {
     this._accountAddress = accountAddress
   }
 
-  // --- Events ---
-
   on(event: EventType, handler: EventHandler): void {
     if (!this.events.has(event)) this.events.set(event, new Set())
     this.events.get(event)!.add(handler)
@@ -466,8 +460,6 @@ export class SoulPassWallet {
   off(event: EventType, handler: EventHandler): void {
     this.events.get(event)?.delete(handler)
   }
-
-  // --- Internal ---
 
   private handleConnectSuccess(payload: ConnectResult): ConnectResult {
     this._connected = true
@@ -704,8 +696,6 @@ export class SoulPassWallet {
     this.events.get(event)?.forEach(handler => handler(...args))
   }
 }
-
-// --- Helpers ---
 
 /** The relay's terminal answer as the flow's outcome. */
 function outcomeOf(result: SignChannelResult): { result: { signature: string } } | { error: Error } {

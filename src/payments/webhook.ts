@@ -240,8 +240,6 @@ export function assertPaymentWebhookMatchesOrder(
   }
 }
 
-// --- internals ---
-
 function readHeader(headers: HeaderSource, name: string): string | null {
   if ('get' in headers && typeof headers.get === 'function') return headers.get(name)
   for (const [key, value] of Object.entries(headers)) {

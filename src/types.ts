@@ -1,4 +1,3 @@
-// --- Branded address types ---
 //
 // SoulPass wallets carry TWO Solana PDAs with very different semantics:
 //   • vault PDA  — SystemProgram-owned, holds funds + ATAs (user-facing).
@@ -75,8 +74,6 @@ export function asVaultPdaKey(pk: PublicKey): VaultPdaKey { return pk as VaultPd
 /** Cast a {@link PublicKey} to {@link StatePdaKey}. Caller asserts the value is a state PDA. */
 export function asStatePdaKey(pk: PublicKey): StatePdaKey { return pk as StatePdaKey }
 
-// --- SDK Configuration ---
-
 export type SoulPassNetwork = 'mainnet-beta' | 'devnet'
 
 export interface SoulPassWalletConfig {
@@ -92,8 +89,6 @@ export interface SoulPassWalletConfig {
    */
   apiUrl?: string
 }
-
-// --- Wallet State ---
 
 export interface WalletState {
   connected: boolean
@@ -112,8 +107,6 @@ export interface WalletState {
    */
   accountAddress: StatePda | null
 }
-
-// --- postMessage Protocol: SDK → Popup ---
 
 /** Derived from the {@link SDKMessage} union — a new message variant can't
  * land there and silently miss this type. */
@@ -220,7 +213,6 @@ export type SDKMessage =
   | SDKPaymentPreparingMessage
   | SDKPaymentExecuteMessage
 
-// --- Two-phase sign session: open popup in the click-handler tick, post the
 // actual payload later when the dApp's async tx-build resolves. The popup
 // already supports a waiting/placeholder phase (the sign page renders
 // "Waiting for transaction…" until SIGN_TRANSACTION arrives) — this API just
@@ -267,8 +259,6 @@ export interface SignMessageSession {
   send(message: Uint8Array): Promise<Uint8Array>
   cancel(reason?: string): void
 }
-
-// --- postMessage Protocol: Popup → SDK ---
 
 export interface PopupReadyMessage {
   type: 'READY'
@@ -344,8 +334,6 @@ export type PopupMessage =
   | PopupPaymentAccountsMessage
   | PopupPaymentSuccessMessage
   | PopupErrorMessage
-
-// --- Constants ---
 
 export const DEFAULT_WALLET_URL = 'https://soulpass.ai'
 export const POPUP_WIDTH = 420
