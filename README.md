@@ -8,8 +8,7 @@ Web2 products pass an amount and receiving addresses to one checkout call.
   install, nothing to back up.
 - **Sign + submit in one step.** The wallet signs and lands the transaction;
   you get back the signature to confirm.
-- **No dashboard, no API key.** Install the package, construct the client,
-  ship.
+- **No dashboard, no API key.** Add the package, construct the client, ship.
 
 ## Choose your integration
 
@@ -120,13 +119,16 @@ custom API client.
 
 ## Install
 
+The package is not on npm; do not install that name from the registry. Build it
+from this repository and vendor the output:
+
 ```bash
-npm install @soulpass/passkey-sdk
+git clone https://github.com/SoulPass-AI/soulpass-passkey-sdk
+cd soulpass-passkey-sdk && npm ci && npm run build
 ```
 
-> Not yet on the public npm registry — until then, vendor the built `dist/`
-> (see [Distribution](./ARCHITECTURE.md#distribution)) or install from the
-> git repo.
+Copy `dist/` and `package.json` into your project and depend on that folder
+(see [Distribution](./ARCHITECTURE.md#distribution)).
 
 ## Quickstart (Web3 / React)
 
