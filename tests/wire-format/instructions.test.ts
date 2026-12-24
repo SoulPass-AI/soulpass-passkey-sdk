@@ -19,24 +19,16 @@ import {
   ADD_AUTHORITY_ACCOUNTS,
   EXECUTE_ACCOUNTS,
   REMOVE_AUTHORITY_ACCOUNTS,
-  CLOSE_SESSION_ACCOUNTS,
-  CLOSE_WALLET_ACCOUNTS,
   CREATE_WALLET_ACCOUNTS,
   GOVERNED_ACCOUNTS,
-  OWNER_CLOSE_SESSION_ACCOUNTS,
   REVOKE_SESSION_ACCOUNTS,
-  SELF_REVOKE_SESSION_ACCOUNTS,
   SESSION_EXECUTE_ACCOUNTS,
   buildAddAuthorityIxData,
-  buildAdvanceNonceIxData,
   buildBumpEpochIxData,
   buildCancelRecoveryIxData,
   buildCloseSessionIxData,
-  buildCloseWalletIxData,
-  encodeCloseWallet,
   buildCreateWalletIxData,
   buildExecuteRecoveryIxData,
-  buildOwnerCloseSessionIxData,
   buildProposeRecoveryIxData,
   buildRemoveAuthorityIxData,
   buildRevokeSessionIxData,
@@ -44,7 +36,6 @@ import {
   buildSelfRevokeSessionIxData,
   buildSessionExecuteIxData,
   buildSetRecoveryThresholdIxData,
-  buildSetThresholdIxData,
 } from '../../src/wire-format/instructions'
 import { buildExecuteIxData, encodeRemainingAccounts } from '../../src/wire-format/execute-ix'
 import { computeCloseWalletMessage } from '../../src/wire-format/authority-messages'
@@ -241,24 +232,6 @@ describe('builders pinned to the decoder lengths', () => {
     expect(d.slice(10)).toEqual(pk33)
   })
 
-  it('CloseWallet: [2] max_slot vault_index(u16) destination(32) = 43 B', () => {
-    const d = buildCloseWalletIxData({ maxSlot: 7n, vaultIndex: 0x0203, destination: key32 })
-    expect(d).toHaveLength(43)
-    expect(d[0]).toBe(2)
-    expect(view(d).getBigUint64(1, true)).toBe(7n)
-    expect(view(d).getUint16(9, true)).toBe(0x0203)
-    expect(d.slice(11)).toEqual(key32)
-    expect(() => buildCloseWalletIxData({ maxSlot: 7n, vaultIndex: 0x10000, destination: key32 })).toThrow(
-      /vaultIndex must be a u16/,
-    )
-  })
-
-  it('AdvanceNonce: [3] max_slot = 9 B', () => {
-    const d = buildAdvanceNonceIxData({ maxSlot: 7n })
-    expect(d).toHaveLength(9)
-    expect(d[0]).toBe(3)
-  })
-
   it('RevokeSession: [6] max_slot session_authority(32) = 41 B', () => {
     const d = buildRevokeSessionIxData({ maxSlot: 7n, sessionAuthority: key32 })
     expect(d).toHaveLength(41)
@@ -297,30 +270,14 @@ describe('builders pinned to the decoder lengths', () => {
     expect(view(d).getBigUint64(36, true)).toBe(7n)
   })
 
-  it('SetThreshold: [11] new_threshold max_slot = 10 B', () => {
-    const d = buildSetThresholdIxData({ newThreshold: 2, maxSlot: 7n })
-    expect(d).toHaveLength(10)
-    expect(d[0]).toBe(11)
-    expect(d[1]).toBe(2)
-    expect(view(d).getBigUint64(2, true)).toBe(7n)
-  })
-
-  it('OwnerCloseSession: [12] max_slot session_authority(32) = 41 B', () => {
-    const d = buildOwnerCloseSessionIxData({ maxSlot: 7n, sessionAuthority: key32 })
-    expect(d).toHaveLength(41)
-    expect(d[0]).toBe(12)
-  })
-
   it('rejects wrong-width keys and out-of-range bytes', () => {
     expect(() => buildCreateWalletIxData({ maxSlot: 1n, sigScheme: 3, authority: key32 })).toThrow(RangeError)
     expect(() => buildRevokeSessionIxData({ maxSlot: 1n, sessionAuthority: pk33 })).toThrow(RangeError)
     expect(() => buildRotateRootIxData({ maxSlot: 1n, sigScheme: 3, pubkey: key32 })).toThrow(RangeError)
-    expect(() => buildSetThresholdIxData({ newThreshold: 256, maxSlot: 1n })).toThrow(RangeError)
     expect(() =>
       buildRemoveAuthorityIxData({ sigScheme: 3, pubkey: key32, newThreshold: 1, maxSlot: 1n }),
     ).toThrow(RangeError)
     expect(() => buildProposeRecoveryIxData({ sigScheme: 3, pubkey: key32, maxSlot: 1n })).toThrow(RangeError)
-    expect(() => buildCloseWalletIxData({ maxSlot: 1n, vaultIndex: 0, destination: pk33 })).toThrow(RangeError)
   })
 })
 
@@ -358,29 +315,7 @@ describe('account tables', () => {
     expect(EXECUTE_ACCOUNTS).toEqual(['instructions_sysvar', 'wallet (w)', 'fee_payer (s)', 'vault (w)', '…remaining'])
     // RevokeSession consumes no counter: the wallet is read-only.
     expect(REVOKE_SESSION_ACCOUNTS).toEqual(['instructions_sysvar', 'wallet', 'fee_payer (s)', 'session (w)'])
-    expect(OWNER_CLOSE_SESSION_ACCOUNTS).toEqual([...GOVERNED_ACCOUNTS, 'session (w)', 'destination (w) = rent_payer'])
-    expect(CLOSE_SESSION_ACCOUNTS).toEqual(['session (w)', 'authority (s)', 'destination (w) = rent_payer'])
-    expect(SELF_REVOKE_SESSION_ACCOUNTS).toEqual(['session (w)', 'authority (s)'])
-    expect(CLOSE_WALLET_ACCOUNTS).toEqual([...GOVERNED_ACCOUNTS, 'vault (w)', 'destination (w)', 'system_program'])
     expect(CREATE_WALLET_ACCOUNTS).toEqual(['instructions_sysvar', 'payer (s)', 'wallet (w)', 'system_program'])
     expect(SESSION_EXECUTE_ACCOUNTS).toEqual(['session (w)', 'wallet', 'authority (s)', 'vault (w)', '…remaining'])
-  })
-})
-
-describe('encodeCloseWallet', () => {
-  it('projects message, data and vault from the one operation', () => {
-    const op = {
-      walletPDA: Keypair.generate().publicKey,
-      creationSlot: 100n,
-      governanceNonce: 9n,
-      maxSlot: 200n,
-      deployment: 'devnet' as const,
-      vaultIndex: 3,
-      destination: Keypair.generate().publicKey.toBytes(),
-    }
-    const e = encodeCloseWallet(op)
-    expect(e.operationHash).toEqual(computeCloseWalletMessage(op))
-    expect(e.data).toEqual(buildCloseWalletIxData(op))
-    expect(e.vault.equals(deriveVaultPda(op.walletPDA, 3).address)).toBe(true)
   })
 })

@@ -13,11 +13,6 @@ import { isAllZero } from './_bytes';
 export const WALLET_ACCOUNT_TAG = 0x57;
 /** `state::SESSION_ACCOUNT_TAG` (`b'T'`): byte 0 of every SessionState account. */
 export const SESSION_ACCOUNT_TAG = 0x54;
-/**
- * `state::RETIRED_ACCOUNT_TAGS`: byte-0 values earlier builds wrote; never
- * reused. `'S'` (0x53) is the session layout before `cash_credit`.
- */
-export const RETIRED_ACCOUNT_TAGS: readonly number[] = Object.freeze([0, 1, 2, 0x53]);
 
 /** `state::MAX_AUTHORITIES`. */
 export const MAX_AUTHORITIES = 16;
@@ -36,10 +31,6 @@ export const MAX_INNER_INSTRUCTIONS = 64;
 
 /** `processor::MAX_SIGNATURE_TTL_SLOTS`: furthest `max_slot` may sit past the current slot. */
 export const MAX_SIGNATURE_TTL_SLOTS = 2_000n;
-/** `processor::create_session::MAX_SESSION_LIFETIME_SLOTS`. */
-export const MAX_SESSION_LIFETIME_SLOTS = 6_480_000n;
-/** `processor::recovery::RECOVERY_DELAY_SLOTS`: ProposeRecovery → ExecuteRecovery delay. */
-export const RECOVERY_DELAY_SLOTS = 1_512_000n;
 
 /** `state::SESSION_FLAG_NET_EXPOSURE`. */
 export const SESSION_FLAG_NET_EXPOSURE = 0x01;

@@ -13,7 +13,6 @@ import { describe, it, expect } from 'vitest'
 import { hexToBytes } from '@noble/hashes/utils'
 import {
   walletAccountSize,
-  nextSessionGeneration,
   parseWalletState,
   isRoot,
   findAuthority,
@@ -118,7 +117,6 @@ describe('parseWalletState', () => {
     expect(s.nonce).toBe(0x0123456789abcdefn)
     expect(s.sessionNonce).toBe(0x1111_2222_3333_4444n)
     expect(s.governanceNonce).toBe(0x5555_6666_7777_8888n)
-    expect(nextSessionGeneration(s)).toBe(0x0123456789abcdf0n)
     expect(s.creationSlot).toBe(0xabcd_ef01_2345_6789n)
     expect(s.authorityEpoch).toBe(9n)
     expect(s.pendingRoot).toBeNull()

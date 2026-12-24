@@ -24,7 +24,6 @@ import {
 } from './wire-format/constants'
 import { readKnownSlot, SigScheme, type WalletAuthoritySlot } from './wire-format/authority-slot'
 
-export { AUTHORITY_PUBKEY_SIZE } from './wire-format/constants'
 export { SigScheme } from './wire-format/authority-slot'
 export type { SigSchemeValue, WalletAuthoritySlot } from './wire-format/authority-slot'
 
@@ -90,7 +89,7 @@ export interface MachineWalletState {
   /**
    * Funds nonce N: bound by Execute, OwnerCloseSession, AdvanceNonce and
    * CreateSession; consumed by each. A created session's generation is the
-   * post-increment N ({@link nextSessionGeneration}).
+   * post-increment N.
    */
   nonce: bigint
   /** Session nonce S: bound by BumpEpoch (consumed) and CreateSession (not consumed). */
@@ -337,15 +336,4 @@ export async function predictNextExecuteNonce(
     if (e instanceof WalletNotDeployedError) return 0n
     throw e
   }
-}
-
-/**
- * The generation a CreateSession signed against `state` gives the new session:
- * CreateSession consumes only the funds nonce, and the post-increment N is the
- * generation (`N_before + 1`). Session-key transactions (SessionExecute,
- * SelfRevokeSession, CloseSession) bind it; the owner's RevokeSession binds
- * the session's created slot instead.
- */
-export function nextSessionGeneration(state: Pick<MachineWalletState, 'nonce'>): bigint {
-  return state.nonce + 1n
 }

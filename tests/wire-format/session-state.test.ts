@@ -18,7 +18,6 @@ import {
   isSessionLive,
   parseSessionState,
   sessionAccountSize,
-  sessionSolPolicy,
   type SessionState,
 } from '../../src/wire-format/session-state'
 import { parseWalletState, SigScheme, type MachineWalletState } from '../../src/wallet-state'
@@ -112,12 +111,6 @@ describe('parseSessionState — layout KAT (program bytes)', () => {
   it('sessionAccountSize is 852 + 32P + 96C', () => {
     expect(sessionAccountSize(1, 1)).toBe(980)
     expect(sessionAccountSize(8, 5)).toBe(1588)
-  })
-
-  it('sessionSolPolicy returns the all-zero-mint entry', () => {
-    const s = parseSessionState(sessionBytes())
-    expect(sessionSolPolicy(s)).toBe(s.cash[0])
-    expect(sessionSolPolicy(s)!.periodCap).toBe(u64(field('cash_0'), 40))
   })
 
   it('returns copies, never views into the caller buffer', () => {

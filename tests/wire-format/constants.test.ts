@@ -8,9 +8,6 @@ describe('machine-wallet constants', () => {
   it('account tags', () => {
     expect(C.WALLET_ACCOUNT_TAG).toBe(0x57)
     expect(C.SESSION_ACCOUNT_TAG).toBe(0x54)
-    expect(C.RETIRED_ACCOUNT_TAGS).toEqual([0, 1, 2, 0x53])
-    expect(C.RETIRED_ACCOUNT_TAGS).not.toContain(C.WALLET_ACCOUNT_TAG)
-    expect(C.RETIRED_ACCOUNT_TAGS).not.toContain(C.SESSION_ACCOUNT_TAG)
   })
 
   it('caps', () => {
@@ -24,8 +21,6 @@ describe('machine-wallet constants', () => {
 
   it('slot windows are u64 bigints', () => {
     expect(C.MAX_SIGNATURE_TTL_SLOTS).toBe(2_000n)
-    expect(C.MAX_SESSION_LIFETIME_SLOTS).toBe(6_480_000n)
-    expect(C.RECOVERY_DELAY_SLOTS).toBe(1_512_000n)
   })
 
   it('session flags', () => {

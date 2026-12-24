@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { MachineWalletDisc, REJECTED_DISCS } from '../../src/wire-format/disc'
+import { MachineWalletDisc } from '../../src/wire-format/disc'
 
 describe('MachineWalletDisc', () => {
   // Pinned as data so a typo in `disc.ts` fails here instead of on chain.
@@ -28,11 +28,5 @@ describe('MachineWalletDisc', () => {
       ExecuteBounded: 25,
       ProvideSignerEvidence: 26,
     })
-  })
-
-  it('lists every other number in its range as rejected', () => {
-    expect(REJECTED_DISCS).toEqual([13, 14, 15, 18, 19])
-    const live = new Set<number>(Object.values(MachineWalletDisc))
-    for (const d of REJECTED_DISCS) expect(live.has(d)).toBe(false)
   })
 })

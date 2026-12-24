@@ -13,15 +13,12 @@
  * reads (`(w)` writable, `(s)` signer).
  */
 
-import { concatBytes, requireByte, requireLength, u16LE, u64LE } from './_bytes';
+import { concatBytes, requireByte, requireLength, u64LE } from './_bytes';
 import { MachineWalletDisc } from './disc';
 import { encodeBalanceBounds, type BalanceBound } from './balance-bounds';
 import { encodeInnerInstructions, type RemainingAccount } from './execute-ix';
 import type { InnerInstruction } from './inner-hash';
-import { computeCloseWalletMessage, type AuthorityKeyOperand, type GovernanceNonceBound } from './authority-messages';
-import { deriveVaultPda, MACHINE_WALLET_PROGRAM_ID } from './pda';
-import type { VaultPdaKey } from '../types';
-import type { PublicKey } from '@solana/web3.js';
+import type { AuthorityKeyOperand } from './authority-messages';
 
 const disc = (d: number): Uint8Array => Uint8Array.of(d);
 
@@ -38,11 +35,6 @@ function maxSlotKey(d: number, maxSlot: bigint, sigScheme: number, pubkey: Uint8
     requireByte(sigScheme, `${label} sigScheme`),
     requireLength(pubkey, 33, `${label} pubkey`),
   ]);
-}
-
-/** `[disc] || max_slot || session_authority(32)` — 41 bytes. */
-function maxSlotSession(d: number, maxSlot: bigint, sessionAuthority: Uint8Array): Uint8Array {
-  return concatBytes([disc(d), u64LE(maxSlot), requireLength(sessionAuthority, 32, 'sessionAuthority')]);
 }
 
 /** `[disc] || generation(u64 LE)` — 9 bytes. */
@@ -89,17 +81,6 @@ export const REMOVE_AUTHORITY_ACCOUNTS = [...GOVERNED_ACCOUNTS, 'system_program'
  * revocations never race grants, spends or governance.
  */
 export const REVOKE_SESSION_ACCOUNTS = ['instructions_sysvar', 'wallet', 'fee_payer (s)', 'session (w)'] as const;
-/**
- * OwnerCloseSession (12), `owner_close_session.rs`. The rent goes to
- * `destination`, which must be the session's recorded rent payer.
- */
-export const OWNER_CLOSE_SESSION_ACCOUNTS = [...GOVERNED_ACCOUNTS, 'session (w)', 'destination (w) = rent_payer'] as const;
-/** CloseSession (8), `close_session.rs`; signed by the session key, rent to the recorded rent payer. */
-export const CLOSE_SESSION_ACCOUNTS = ['session (w)', 'authority (s)', 'destination (w) = rent_payer'] as const;
-/** SelfRevokeSession (7), `self_revoke_session.rs`; signed by the session key. */
-export const SELF_REVOKE_SESSION_ACCOUNTS = ['session (w)', 'authority (s)'] as const;
-/** CloseWallet (2), `close_wallet.rs`: `vault` is vault `vaultIndex` of the ix data. */
-export const CLOSE_WALLET_ACCOUNTS = [...GOVERNED_ACCOUNTS, 'vault (w)', 'destination (w)', 'system_program'] as const;
 /** CreateWallet (0), `create_wallet.rs`. */
 export const CREATE_WALLET_ACCOUNTS = ['instructions_sysvar', 'payer (s)', 'wallet (w)', 'system_program'] as const;
 /**
@@ -125,46 +106,6 @@ export function buildCreateWalletIxData(args: {
   authority: Uint8Array;
 }): Uint8Array {
   return maxSlotKey(MachineWalletDisc.CreateWallet, args.maxSlot, args.sigScheme, args.authority, 'authority');
-}
-
-/**
- * CloseWallet (2): `[2] || max_slot || vault_index(u16 LE) || destination(32)`
- * — 43 B. Internal: {@link encodeCloseWallet} pairs it with its message and vault.
- */
-export function buildCloseWalletIxData(args: { maxSlot: bigint; vaultIndex: number; destination: Uint8Array }): Uint8Array {
-  return concatBytes([
-    disc(MachineWalletDisc.CloseWallet),
-    u64LE(args.maxSlot),
-    u16LE(args.vaultIndex, 'vaultIndex'),
-    requireLength(args.destination, 32, 'destination'),
-  ]);
-}
-
-/** One CloseWallet: drains vault `vaultIndex` only, to `destination` (32 bytes). */
-export interface CloseWalletOperation extends GovernanceNonceBound {
-  vaultIndex: number;
-  destination: Uint8Array;
-}
-
-/**
- * The signed message, ix data and vault (account 3 of {@link CLOSE_WALLET_ACCOUNTS})
- * of one {@link CloseWalletOperation} — projected from the same value, so the
- * signed vault, the ix vault and the drained account cannot disagree.
- */
-export function encodeCloseWallet(
-  op: CloseWalletOperation,
-  programId: PublicKey = MACHINE_WALLET_PROGRAM_ID,
-): { operationHash: Uint8Array; data: Uint8Array; vault: VaultPdaKey } {
-  return {
-    operationHash: computeCloseWalletMessage(op),
-    data: buildCloseWalletIxData(op),
-    vault: deriveVaultPda(op.walletPDA, op.vaultIndex, programId).address,
-  };
-}
-
-/** AdvanceNonce (3): `[3] || max_slot` — 9 B. Accounts: {@link GOVERNED_ACCOUNTS}. */
-export function buildAdvanceNonceIxData(args: { maxSlot: bigint }): Uint8Array {
-  return maxSlotOnly(MachineWalletDisc.AdvanceNonce, args.maxSlot);
 }
 
 /**
@@ -194,7 +135,7 @@ export function buildSessionExecuteIxData(args: {
 
 /** RevokeSession (6): `[6] || max_slot || session_authority(32)` — 41 B. */
 export function buildRevokeSessionIxData(args: { maxSlot: bigint; sessionAuthority: Uint8Array }): Uint8Array {
-  return maxSlotSession(MachineWalletDisc.RevokeSession, args.maxSlot, args.sessionAuthority);
+  return concatBytes([disc(MachineWalletDisc.RevokeSession), u64LE(args.maxSlot), requireLength(args.sessionAuthority, 32, 'sessionAuthority')]);
 }
 
 /** SelfRevokeSession (7): `[7] || generation(u64 LE)` — 9 B. */
@@ -247,20 +188,6 @@ export function buildRemoveAuthorityIxData(
     args.newThreshold,
     args.maxSlot,
   );
-}
-
-/** SetThreshold (11): `[11] || new_threshold || max_slot` — 10 B. */
-export function buildSetThresholdIxData(args: { newThreshold: number; maxSlot: bigint }): Uint8Array {
-  return concatBytes([
-    disc(MachineWalletDisc.SetThreshold),
-    requireByte(args.newThreshold, 'newThreshold'),
-    u64LE(args.maxSlot),
-  ]);
-}
-
-/** OwnerCloseSession (12): `[12] || max_slot || session_authority(32)` — 41 B. */
-export function buildOwnerCloseSessionIxData(args: { maxSlot: bigint; sessionAuthority: Uint8Array }): Uint8Array {
-  return maxSlotSession(MachineWalletDisc.OwnerCloseSession, args.maxSlot, args.sessionAuthority);
 }
 
 /**

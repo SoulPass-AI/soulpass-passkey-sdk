@@ -4,7 +4,8 @@
  * The numbers ARE the wire format — they sit at `data[0]` of every
  * MachineWallet instruction and are the dispatcher key the on-chain program
  * matches against (`instruction.rs::MachineWalletInstruction::unpack`). Don't
- * paraphrase them at call sites; import this constant.
+ * paraphrase them at call sites; import this constant. The program rejects the
+ * numbers missing from the table and never reuses them.
  *
  * Keep in sync with `machine-wallet/program/src/instruction.rs`.
  */
@@ -64,6 +65,3 @@ export const MachineWalletDisc = {
 
 export type MachineWalletDiscValue =
   (typeof MachineWalletDisc)[keyof typeof MachineWalletDisc];
-
-/** Numbers inside the table's range that the program rejects and never reuses. Nothing in the SDK may emit them. */
-export const REJECTED_DISCS: readonly number[] = Object.freeze([13, 14, 15, 18, 19]);

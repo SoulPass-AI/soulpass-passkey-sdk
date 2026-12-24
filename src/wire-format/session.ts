@@ -98,8 +98,8 @@ function chainError(name: MachineWalletErrorName, detail: string, tag?: string):
  * one the program would: the disc-4 decoder's count checks (programs, then
  * cash) first, then the handler's field checks.
  *
- * Not checked here (they need chain state): expiry vs the current slot and
- * `MAX_SESSION_LIFETIME_SLOTS`, and whether the creator is a wallet authority.
+ * Not checked here (they need chain state): expiry vs the current slot and the
+ * longest a session may live, and whether the creator is a wallet authority.
  */
 export function validateSessionParams(p: SessionParams): void {
   requireLength(p.sessionAuthority, 32, 'sessionAuthority');
@@ -184,7 +184,6 @@ export function hashSessionData(p: SessionParams): Uint8Array {
 /**
  * CreateSession instruction data (disc 4):
  * `[4] || max_slot(u64 LE) || <sessionFields>` — length 120 + 32N + 64M.
- * Accounts: {@link CREATE_SESSION_ACCOUNTS}.
  */
 export function buildCreateSessionIxData(args: SessionParams & { maxSlot: bigint }): Uint8Array {
   return concatBytes([
@@ -193,15 +192,3 @@ export function buildCreateSessionIxData(args: SessionParams & { maxSlot: bigint
     ...sessionFields(args),
   ]);
 }
-
-/**
- * CreateSession account order (`create_session.rs`). `fee_payer` signs and
- * funds the session PDA's rent, and is recorded as its rent payer.
- */
-export const CREATE_SESSION_ACCOUNTS = [
-  'instructions_sysvar',
-  'wallet (w)',
-  'fee_payer (s) = rent_payer',
-  'session (w)',
-  'system_program',
-] as const;

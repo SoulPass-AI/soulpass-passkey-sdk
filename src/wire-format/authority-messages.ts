@@ -23,8 +23,7 @@
  * | `etaSlot`         | pending proposal's `recovery_eta` | CancelRecovery |
  * | `governanceNonce` | `governance_nonce` (G)          | RotateRoot, Propose/ExecuteRecovery, AddAuthority approval and PoP, RemoveSelf/Other, SetThreshold, SetRecoveryThreshold, CloseWallet |
  *
- * CreateSession consumes only N; the new session's generation is N + 1
- * ({@link import('../wallet-state').nextSessionGeneration}). RevokeSession and
+ * CreateSession consumes only N; the new session's generation is N + 1. RevokeSession and
  * ProposeRecovery consume nothing; CancelRecovery consumes G but binds the
  * proposal it vetoes instead.
  */

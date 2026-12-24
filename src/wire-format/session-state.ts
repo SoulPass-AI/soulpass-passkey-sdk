@@ -343,8 +343,3 @@ export function isSessionLive(s: SessionState, wallet: MachineWalletState, curre
     s.authorityEpoch === wallet.authorityEpoch
   );
 }
-
-/** The session's SOL budget: the cash entry under {@link NATIVE_SOL_MINT}. */
-export function sessionSolPolicy(s: SessionState): CashMintState | undefined {
-  return s.cash.find((c) => isNativeSolMint(c.mint));
-}

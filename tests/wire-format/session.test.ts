@@ -16,7 +16,6 @@ import { keccak_256 } from '@noble/hashes/sha3'
 import { bytesToHex as hex, hexToBytes } from '@noble/hashes/utils'
 import {
   CASH_MINT_POLICY_WIRE_LEN,
-  CREATE_SESSION_ACCOUNTS,
   buildCreateSessionIxData,
   encodeCashMintPolicy,
   hashSessionData,
@@ -145,16 +144,6 @@ describe('buildCreateSessionIxData against layout_kat.json', () => {
     expect(hex(data)).toBe(v.bytes_hex)
     // The tail after disc + max_slot is exactly the preimage the hash covers.
     expect(hex(keccak_256(data.slice(9)))).toBe(hex(hashSessionData(params)))
-  })
-
-  it('account table matches the program', () => {
-    expect(CREATE_SESSION_ACCOUNTS).toEqual([
-      'instructions_sysvar',
-      'wallet (w)',
-      'fee_payer (s) = rent_payer',
-      'session (w)',
-      'system_program',
-    ])
   })
 })
 
