@@ -353,26 +353,5 @@ const host = detectInAppBrowser() // 'WeChat' | 'Facebook' | … | null
 
 ## Internals
 
-Cross-language wire-format contracts, the dual-SDK model, and distribution
-notes live in [ARCHITECTURE.md](./ARCHITECTURE.md). Version history and
-migration notes in [CHANGELOG.md](./CHANGELOG.md).
-
-## Solana transactions
-
-`@soulpass/passkey-sdk/solana-transaction` owns the Solana wire formats. It uses the Solana Kit 8.2.0 compiler and codec, with web3.js 1.99 instruction and RPC types.
-
-**Machine wallet transactions are v1, or v2 when an ML-DSA-44 key signs.** v1 messages inline all accounts (≤ 64), carry the CU limit, loaded-accounts limit, TOTAL priority fee in lamports and optional heap in their config, and put outer signatures at the end. The 4096-byte limit includes those signature slots. ComputeBudget instructions and lookup tables are rejected; overflow is an explicit `SolanaTransactionCapacityError`, never a split or downgrade.
-
-A v2 transaction (SIMD-0759) is the same message under version byte `0x82`, with each signature prefixed by its scheme; it may take 8192 bytes where SIMD-0742 is active. `SolanaTransaction.deserialize` reads both and binds every ML-DSA-44 public key to the signer address it stands for (`solanaTypedSignerAddress`) without verifying its signature. `compileV2Transaction` builds an unsigned one and `addTypedSignature` takes an ML-DSA-44 signature, checking only its length. `sign` / `addSignature` fill the Ed25519 signers of either, `id()` is what the cluster knows it by: the first signature in v1, `BLAKE3("solana-tx-message-v1" ‖ message)` as lowercase hex in v2.
-
-Construct v1 with `compileV1Transaction`, add authority evidence, call `optimizeV1Transaction(rpc, tx, { computeUnitPriceMicroLamports })`, then sign the final message. Optimization simulates the complete envelope and reserves 10% CU and loaded-data headroom (data rounded to 32 KiB); `computeUnitHeadroom` adds fixed CU after the 10%, before the 1.4M cap, for programs whose CU varies by more than 10% between simulations. The total priority fee is `priorityFeeLamportsFromPrice(price, measuredCu)` = `ceil(price × cu / 1e6)`, where `price` is the caller's `computeUnitPriceMicroLamports` (for example the market route's) or, when omitted, `estimateComputeUnitPriceMicroLamports` for the transaction's writable accounts (Helius `getPriorityFeeEstimate`, else `getRecentPrioritizationFees` p75, clamped to `MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS`; an unavailable estimate is `0`, while `fetchComputeUnitPriceMicroLamports` rejects instead). The total is capped at `MAX_PRIORITY_FEE_LAMPORTS` (1,400,000 lamports, shared with the Swift SDK and the sponsor) and `compileV1Transaction` refuses anything above it. Missing measurements fail closed; an already outer-signed transaction cannot be optimized.
-
-**External wallets negotiate.** `compileExternalWalletTransaction({ supportedTransactionVersions, payerKey, recentBlockhash, instructions, resources, addressLookupTables? })` picks `1` when the wallet offers it, else `0`, else `'legacy'` (`selectExternalWalletTransactionVersion`), before any signature. For 0 / legacy it appends `computeBudgetInstructions(resources)` after the caller's instructions (CU limit, CU price `ceil(total × 1e6 / cu)`, loaded-accounts limit, heap) and enforces 1232 bytes; v0 uses the caller's lookup tables. A wallet offering none of these, or a draft that does not fit, is an explicit error.
-
-**dApp input accepts legacy, v0 and v1.** `normalizeDappTransaction(input, connection)` (used by `SoulPassWalletAdapter.sendTransaction`) resolves v0 lookup tables over RPC (missing or deactivated → error), drops the dApp's ComputeBudget instructions and v1 CU / fee config (`stripComputeBudget`), keeps a heap request (32–256 KiB, 1 KiB steps), and returns the unsigned v1 draft the wallet wraps in Execute.
-
-The wallet ABI has separate funds (N), session (S) and governance (G) nonces; every `compute*Message` names the one it binds. Session-key instructions bind the session's generation; RevokeSession binds its `createdSlot` (kept across renewals), and CancelRecovery binds the pending proposal (`recoveryEta` and `pendingRoot`) instead of G. `computeCreateSessionMessage` also requires `priorGeneration`: the `generation` of the live session it renews in place (read with `parseSessionState`), `0n` for a create. Session accounts are tag `'T'` (0x54) with 96-byte cash entries carrying `cashCredit`. Contract-derived layout and signing vectors are shared with Swift and the relay.
-
-For the same signatures and priority fee, v1 does not inherently charge less than v0+ALT. The savings come from removing ALT setup/extension transactions and rent deposits, and from combining operations that otherwise required multiple envelopes. ALT deposits are refundable rent-exempt balances, not burned transaction fees. Fewer bytes alone do not reduce Solana's base fee.
-
-Protocol references: [larger transactions](https://solana.com/upgrades/larger-transaction-sizes), [SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md).
+The wire formats, who signs, the Solana transaction rules and how the package is distributed are in
+[ARCHITECTURE.md](./ARCHITECTURE.md).
