@@ -1,8 +1,4 @@
 // @vitest-environment node
-//
-// The derivation's correctness bar is exact parity with web3.js
-// `findProgramAddressSync`: every PDA the SDK names — wallet, vault, session,
-// ephemeral signer — goes through it.
 import { describe, it, expect } from 'vitest'
 import { Keypair, PublicKey } from '@solana/web3.js'
 import { randomBytes } from '@noble/hashes/utils'

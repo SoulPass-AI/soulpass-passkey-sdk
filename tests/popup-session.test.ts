@@ -3,7 +3,6 @@ import { PopupSession } from '../src/popup-session'
 import { PopupManager } from '../src/popup-manager'
 import type { PopupMessage, SDKMessage } from '../src/types'
 
-/** Minimal PopupManager stand-in — PopupSession only touches these six. */
 function fakePopup() {
   let handler: ((msg: PopupMessage) => void) | null = null
   const api = {
@@ -113,18 +112,11 @@ describe('PopupSession', () => {
     session.send(MSG)
     session.dispose()
 
-    // The user closed the window before the popup ever handshook; the held
-    // payload must not reach a reopened window, nor stay referenced.
     p.emit({ type: 'READY' } as PopupMessage)
     expect(p.api.send).not.toHaveBeenCalled()
   })
 })
 
-/**
- * Every flow shares one named wallet window, so a second flow's open()
- * navigates the first flow's window away. These run against the real
- * PopupManager: the bug lived in what two sessions did to one manager.
- */
 describe('PopupSession — one window, one holder', () => {
   const ORIGIN = 'https://soulpass.ai'
 
@@ -132,7 +124,6 @@ describe('PopupSession — one window, one holder', () => {
     vi.restoreAllMocks()
   })
 
-  /** window.open that hands back the same named window, like a browser does. */
   function stubWindow() {
     const win = { closed: false, close: vi.fn(), postMessage: vi.fn() }
     win.close.mockImplementation(() => {

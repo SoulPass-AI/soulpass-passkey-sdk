@@ -6,11 +6,6 @@ import { SoulPassProvider, useSoulPass, type SoulPassContextValue } from '../src
 import { SoulPassWallet } from '../src/wallet'
 import { TEST_STATE as STATE, TEST_VAULT as VAULT } from './helpers'
 
-// The provider's contract: one wallet instance, connection persisted to
-// sessionStorage, silently restored on reload, cleared on disconnect —
-// and beginSign* passed through synchronously (no async wrapper that
-// would burn transient user activation).
-
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const LATER = () => Date.now() + 60_000
@@ -65,7 +60,6 @@ describe('SoulPassProvider', () => {
       </SoulPassProvider>,
     )
     vi.spyOn(latest!.wallet, 'connect').mockImplementation(async () => {
-      // Mirror the real connect(): mutate wallet state, then resolve.
       latest!.wallet.restoreSession({
         publicKey: VAULT,
         walletAddress: VAULT,
@@ -96,7 +90,6 @@ describe('SoulPassProvider', () => {
     )
     expect(latest!.connected).toBe(true)
     expect(latest!.walletAddress).toBe(VAULT)
-    // The inner wallet must be primed too, so beginSign* passes assertConnected.
     expect(latest!.wallet.connected).toBe(true)
   })
 
@@ -217,8 +210,6 @@ describe('SoulPassProvider', () => {
     const spy = vi
       .spyOn(latest!.wallet, 'beginSignTransaction')
       .mockReturnValue(fakeSession as any)
-    // Must return the session in the same tick — a Promise here would mean
-    // an async wrapper snuck in and user activation is already lost.
     const session = latest!.beginSignTransaction()
     expect(session).toBe(fakeSession)
     expect(spy).toHaveBeenCalledTimes(1)

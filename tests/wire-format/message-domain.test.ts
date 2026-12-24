@@ -12,7 +12,7 @@ import { u32LE } from '../../src/wire-format/_bytes';
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 const enc = new TextEncoder();
 
-// Shared vectors — the web wallet popup pins the same file byte for byte
+// The web wallet popup pins the same vector file byte for byte.
 
 const VECTORS = resolve(import.meta.dirname, '../fixtures/message-domain-vectors.json');
 const file = JSON.parse(readFileSync(VECTORS, 'utf8')) as {
@@ -44,8 +44,6 @@ describe('message-domain-vectors.json', () => {
   });
 });
 
-// MESSAGE_DOMAIN — bit-level constant, any drift breaks every dApp verifier
-
 describe('MESSAGE_DOMAIN', () => {
   it('is the versioned EIP-191-style namespace, byte for byte', () => {
     expect(hex(MESSAGE_DOMAIN)).toBe(
@@ -54,8 +52,6 @@ describe('MESSAGE_DOMAIN', () => {
     );
   });
 });
-
-// domainSeparate — origin-bound, length-prefixed preimage
 
 describe('domainSeparate', () => {
   const D = MESSAGE_DOMAIN.length;
@@ -69,8 +65,6 @@ describe('domainSeparate', () => {
   });
 
   it('encodes the message length as u32 little-endian', () => {
-    // 0x223344 rather than 0x11223344 keeps the worker's memory small while
-    // still exercising three distinct byte positions.
     const origin = 'https://a.example';
     const out = domainSeparate(origin, new Uint8Array(0x00223344));
     const at = D + 4 + origin.length;
@@ -83,8 +77,6 @@ describe('domainSeparate', () => {
   });
 
   it('moving bytes between origin and message changes the preimage', () => {
-    // Without the origin length, "https://a.example" + "x…" and
-    // "https://a.examplex" + "…" would concatenate identically.
     const a = domainSeparate('https://a.example', enc.encode('x1'));
     const b = domainSeparate('https://a.examplex', enc.encode('1'));
     expect(hex(a)).not.toBe(hex(b));

@@ -1,10 +1,5 @@
 // @vitest-environment node
-//
-// Companion to wallet-state.test.ts — that file covers `predictNextExecuteNonce`'s
-// RPC fallback contract; this one covers the pure `parseWalletState` byte-decoder.
-// Offsets below are written out from `machine-wallet/program/src/state.rs`
-// (`MachineWallet`) rather than imported, so a drift in the decoder's own
-// offsets cannot hide behind a shared constant.
+// Offsets are written out from `state.rs`, not imported, so a drift in the decoder cannot hide.
 
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -40,10 +35,10 @@ const OFF = {
 } as const
 const SLOT = 34
 
-/** An ML-DSA-44 slot, `SHA-256(public key) ‖ bump`; its last byte is no Ed25519 pad. */
+/** `SHA-256(public key) ‖ bump`; its last byte is no Ed25519 pad. */
 const PQ_KEY = new Uint8Array(33).fill(0x42)
 
-/** 33-byte Ed25519 storage form: 32 key bytes + the trailing 0x00 pad. */
+/** 32 key bytes + the trailing 0x00 pad. */
 function ed25519SlotForm(fill: number): Uint8Array {
   const out = new Uint8Array(33)
   out.fill(fill, 0, 32)
@@ -58,9 +53,6 @@ function writeSlot(buf: Uint8Array, off: number, slot: { sigScheme: number; pubk
   buf.set(slot.pubkey, off + 1)
 }
 
-/**
- * A program-shaped 'W' account: 153-byte header + one slot per authority.
- */
 function makeAccount(opts: {
   authorities?: WalletAuthoritySlot[]
   root?: WalletAuthoritySlot
@@ -102,7 +94,6 @@ function makeAccount(opts: {
 describe('parseWalletState', () => {
   it('decodes a well-formed single-authority account', () => {
     const { data } = makeAccount({
-      // Distinct N, S, G: a counter read from the wrong offset fails.
       nonce: 0x0123456789abcdefn,
       sessionNonce: 0x1111_2222_3333_4444n,
       governanceNonce: 0x5555_6666_7777_8888n,
@@ -153,7 +144,6 @@ describe('parseWalletState', () => {
     }
   })
 
-  // 0 and 2 were P-256 schemes: a wallet that names one is unreadable, never "a passkey".
   it.each([0, 2, 4, 99])('rejects sig_scheme %i in any authority slot (silent lock-out guard)', (scheme) => {
     const { data } = makeAccount({ authorities: [PASSKEY, SE_KEY] })
     data[OFF.AUTHORITIES + SLOT] = scheme
@@ -167,7 +157,7 @@ describe('parseWalletState', () => {
 
   it('rejects a malformed authority key, as the program deserializer does', () => {
     const badPad = makeAccount({ authorities: [PASSKEY, SE_KEY] }).data
-    badPad[OFF.AUTHORITIES + SLOT + 33] = 0x01 // Ed25519 pad byte
+    badPad[OFF.AUTHORITIES + SLOT + 33] = 0x01
     const noKey = makeAccount({ authorities: [PASSKEY, SE_KEY] }).data
     noKey.fill(0, OFF.AUTHORITIES + SLOT + 1)
     for (const d of [badPad, noKey]) {
@@ -185,7 +175,7 @@ describe('parseWalletState', () => {
     const unknown = makeAccount().data
     unknown[OFF.PENDING_ROOT] = 7
     const notEmpty = makeAccount().data
-    notEmpty[OFF.PENDING_ROOT + 1] = 1 // scheme 0xff, key not all zero
+    notEmpty[OFF.PENDING_ROOT + 1] = 1
     for (const d of [unknown, notEmpty]) {
       expect(() => parseWalletState(d)).toThrow(/pending root/i)
     }
@@ -234,9 +224,7 @@ describe('parseWalletState', () => {
   })
 })
 
-//
-// `tests/fixtures/layout_kat.json` is a verbatim copy of the program's vector
-// file of the same name.
+// A verbatim copy of the program's vector file.
 
 interface LayoutVector {
   name: string
@@ -281,7 +269,6 @@ describe('parseWalletState — layout KAT (program bytes)', () => {
     expect(s.nonce).toBe(u64Field(v, 'nonce_le'))
     expect(s.sessionNonce).toBe(u64Field(v, 'session_nonce_le'))
     expect(s.governanceNonce).toBe(u64Field(v, 'governance_nonce_le'))
-    // The program's vector uses distinct counters, so a swapped offset cannot pass.
     expect(new Set([s.nonce, s.sessionNonce, s.governanceNonce]).size).toBe(3)
     expect(s.creationSlot).toBe(u64Field(v, 'creation_slot_le'))
     expect(s.authorityEpoch).toBe(3n)
@@ -292,7 +279,6 @@ describe('parseWalletState — layout KAT (program bytes)', () => {
     expect(s.recoveryThreshold).toBe(katField(v, 'recovery_threshold')[0])
     expect(s.authorities).toEqual([slotField(v, 'authority_0'), slotField(v, 'authority_1')])
 
-    // The root is the ML-DSA-44 owner among the two authorities.
     const passkey = [slotField(v, 'authority_0'), slotField(v, 'authority_1')].find(
       (a) => a.sigScheme === SigScheme.MlDsa44,
     )!
@@ -326,7 +312,6 @@ describe('parseWalletState — layout KAT (program bytes)', () => {
 
   it('rejectsRootNotAnAuthority', () => {
     const data = hexToBytes(kat(WALLET_KAT).bytes_hex)
-    // A well-formed key that is not on the roster.
     data[OFF.ROOT + 1] ^= 1
     expect(() => parseWalletState(data)).toThrow(/root is not one of its authorities/i)
   })

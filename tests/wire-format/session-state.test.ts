@@ -1,12 +1,6 @@
 /**
- * SessionState ('T') decoding and the liveness predicate, pinned by the
- * program's `session_t_p2_sol_cash1_credit1_sleeve1_ml_dsa_creator` layout vector
- * (`tests/fixtures/layout_kat.json`, a verbatim copy of the program's file).
- *
- * Offsets are written out from `state.rs` (`SessionState`) for P = 2, C = 2:
- * generation at 101, vault_index at 109, vault_bump at 111; budget segment at
- * 112 + 2×32 = 176 → mandate 176, creator 208, rent_payer 242, cash_count 274,
- * cash 275 (96 B each), sleeve_count 467, sleeve 468.
+ * Offsets from `state.rs` for P = 2, C = 2: generation 101, vault_index 109, vault_bump 111, mandate 176, creator
+ * 208, rent_payer 242, cash_count 274, cash 275 (96 B each), sleeve_count 467, sleeve 468.
  */
 
 import { readFileSync } from 'node:fs'
@@ -203,7 +197,6 @@ describe('sessionStateValidation', () => {
   })
 
   it('without NET_EXPOSURE, rejects principal above a cap and any credit', () => {
-    // The KAT minus NET_EXPOSURE and its credit parses.
     const gross = (d: Uint8Array) => {
       d[OFF.FLAGS] = 0
       view(d).setBigUint64(OFF.CASH_0 + 88, 0n, true)

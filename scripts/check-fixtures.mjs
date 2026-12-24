@@ -1,19 +1,7 @@
 #!/usr/bin/env node
 /**
- * Verify this repo's hand-copied golden-vector fixtures are byte-identical to
- * their source of truth:
- *
- *  - the three machine-wallet KATs against the program's own
- *    `machine-wallet/program/tests/vectors/` (never against another client's
- *    copy — a copy of a copy can agree with itself and still disagree with
- *    the chain);
- *  - the cross-client vectors no program produces (the v1 and v2 transaction
- *    wires) against the sibling soulpass-swift-sdk, which reads the same files.
- *
- * Copies that drift stop proving a cross-language contract and start hiding
- * its absence. Skips a source (exit 0 for it) when its sibling checkout is
- * absent: CI and fresh clones of this repo alone must not fail on a repo they
- * don't have.
+ * Checks the copied vector fixtures against their source repos (the program's own, never another client's copy). A
+ * source whose sibling checkout is absent is skipped.
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -23,9 +11,6 @@ const localFixtures = resolve(here, '../tests/fixtures')
 const programVectors = resolve(here, '../../machine-wallet/program/tests/vectors')
 const swiftFixtures = resolve(here, '../../soulpass-swift-sdk/Tests/SoulPassKitTests/Fixtures')
 
-// [fixture, canonical directory, source name]. Extend when a
-// new shared-vector file lands. The machine-wallet KATs keep the program's own
-// file names and are verbatim copies.
 const SHARED = [
   ['signed_message_kat.json', programVectors, 'machine-wallet'],
   ['session_data_kat.json', programVectors, 'machine-wallet'],

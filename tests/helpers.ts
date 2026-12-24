@@ -1,12 +1,10 @@
 import { vi } from 'vitest'
 import { SoulPassWallet } from '../src/wallet'
 
-/** Character class + length of a relay channel id — the cross-stack contract
- * (backend validation, iOS AASA match) every test asserts against. */
+/** A relay channel id: the backend and the iOS AASA match rely on it. */
 export const CHANNEL_ID_CHARS = '[A-Za-z0-9_-]{22,64}'
 export const CHANNEL_ID_RE = new RegExp(`^${CHANNEL_ID_CHARS}$`)
 
-/** A relay (matrix-market) success: the bare payload, no envelope. */
 export function jsonResponse(data: unknown): Response {
   return new Response(JSON.stringify(data), {
     status: 200,
@@ -14,7 +12,6 @@ export function jsonResponse(data: unknown): Response {
   })
 }
 
-/** A relay refusal: an RFC 7807 problem document (its `status` is a number). */
 export function problemResponse(status: number, code: string, ext: Record<string, unknown> = {}): Response {
   return new Response(JSON.stringify({ type: 'about:blank', title: 'Error', status, detail: code, instance: '/', code, ...ext }), {
     status,
@@ -22,7 +19,7 @@ export function problemResponse(status: number, code: string, ext: Record<string
   })
 }
 
-/** The payment API (Java matrix-system) wraps every response in `{ code, success, data }`. */
+/** The payment API wraps every response in `{ code, success, data }`. */
 export function envelopeResponse(data: unknown): Response {
   return new Response(JSON.stringify({ code: 200, success: true, data }), {
     status: 200,
@@ -30,9 +27,7 @@ export function envelopeResponse(data: unknown): Response {
   })
 }
 
-/** Mock the four PopupManager touchpoints (open/send/onMessage/close) so a
- * wallet flow runs without a real window. Pass `isOpen` to also drive the
- * close watchdog. */
+/** Pass `isOpen` to also drive the close watchdog. */
 export function setupPopupSpies(w: SoulPassWallet, isOpen?: () => boolean) {
   const openSpy = vi
     .spyOn(w['popup'], 'open')
@@ -53,7 +48,6 @@ export function setupPopupSpies(w: SoulPassWallet, isOpen?: () => boolean) {
 export const TEST_VAULT = '6YTsb2qvAYNd41o5WiiVz9PAnymMUM4aHSRBGjjfaUcd'
 export const TEST_STATE = 'Hsj6NHEKypj4ReQyAhkTFpJhJFcLNJwhqV3fpPg32e8f'
 
-/** A wallet primed past connect() — beginSign* passes assertConnected. */
 export function connectedWallet(): SoulPassWallet {
   const w = new SoulPassWallet({ network: 'devnet' })
   w['handleConnectSuccess']({

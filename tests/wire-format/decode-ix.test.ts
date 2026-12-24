@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * The decoders against the program's layout vectors (`layout_kat.json`, a
- * verbatim copy) and as inverses of the builders, plus every rejection the
- * program's decoder makes.
- */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'

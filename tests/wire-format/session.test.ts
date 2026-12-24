@@ -1,12 +1,4 @@
-/**
- * Known-answer tests for the budgeted session (CreateSession, disc 4): the
- * session-data hash the authorities sign over, the instruction data blob, and
- * the client-side mirror of the program's parameter checks.
- *
- * `tests/fixtures/session_data_kat.json` and `tests/fixtures/layout_kat.json`
- * are verbatim copies of the machine-wallet program's vectors, produced by its
- * own `hash_session_data` and instruction decoder.
- */
+/** The `session_data_kat.json` and `layout_kat.json` fixtures are verbatim copies of the program's vectors. */
 
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -60,7 +52,6 @@ const u64 = (leHex: string): bigint => new DataView(hexToBytes(leHex).buffer).ge
 const u16 = (leHex: string): number => new DataView(hexToBytes(leHex).buffer).getUint16(0, true)
 const byte = (h: string): number => hexToBytes(h)[0]!
 
-/** Inverse of encodeCashMintPolicy — reads the fixtures' 64-byte wire entries. */
 const decodeCashMintPolicy = (wireHex: string): CashMintPolicy => {
   const b = hexToBytes(wireHex)
   expect(b).toHaveLength(CASH_MINT_POLICY_WIRE_LEN)
@@ -85,7 +76,6 @@ describe('hashSessionData against session_data_kat.json', () => {
 
   it.each(sessionKat.vectors.map((v) => [v.name, v] as const))('%s', (_name, v) => {
     const cash = v.inputs.cash_wire_hex.map(decodeCashMintPolicy)
-    // encode is the exact inverse of the fixture's wire entries.
     cash.forEach((c, i) => expect(hex(encodeCashMintPolicy(c))).toBe(v.inputs.cash_wire_hex[i]))
     const params: SessionParams = {
       sessionAuthority: hexToBytes(v.inputs.session_authority_hex),
@@ -104,7 +94,6 @@ describe('hashSessionData against session_data_kat.json', () => {
   })
 })
 
-/** Rebuild the SessionParams (and max_slot) from a layout vector's named fields. */
 function paramsFromLayout(v: LayoutVector): { maxSlot: bigint; params: SessionParams } {
   const f = (name: string): string => {
     const field = v.fields.find((x) => x.name === name)
@@ -142,7 +131,6 @@ describe('buildCreateSessionIxData against layout_kat.json', () => {
     expect(data).toHaveLength(v.length)
     expect(data[0]).toBe(4)
     expect(hex(data)).toBe(v.bytes_hex)
-    // The tail after disc + max_slot is exactly the preimage the hash covers.
     expect(hex(keccak_256(data.slice(9)))).toBe(hex(hashSessionData(params)))
   })
 })
@@ -169,7 +157,6 @@ describe('sessionParamsValidation', () => {
   const expectChainError = (p: SessionParams, name: string) => {
     const startsWithName = new RegExp(`^${name.replace(/[()]/g, '\\$&')}`)
     expect(() => validateSessionParams(p)).toThrow(startsWithName)
-    // The hash and the builder refuse the same parameters.
     expect(() => hashSessionData(p)).toThrow(startsWithName)
     expect(() => buildCreateSessionIxData({ maxSlot: 1n, ...p })).toThrow(startsWithName)
   }

@@ -64,14 +64,11 @@ const ORDER = {
 describe('assertPaymentWebhookMatchesOrder', () => {
   it('accepts a succeeded payment of exactly this order to an owned address', () => {
     expect(() => assertPaymentWebhookMatchesOrder(event(), ORDER)).not.toThrow()
-    // EVM addresses compare case-insensitively.
     expect(() => assertPaymentWebhookMatchesOrder(
       event({ recipient: MERCHANT_EVM.toLowerCase() }), ORDER,
     )).not.toThrow()
   })
 
-  // Each row is the forged-webhook attack from the audit: a genuinely signed
-  // event for a payment the attacker created against the merchant's webhook.
   it.each([
     ['not_succeeded', event({ status: 'processing' })],
     ['reference_mismatch', event({ reference: 'someone-elses-order' })],

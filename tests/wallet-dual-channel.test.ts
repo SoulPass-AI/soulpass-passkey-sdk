@@ -4,7 +4,6 @@ import { SoulPassError } from '../src/errors'
 import { CHANNEL_ID_CHARS, jsonResponse } from './helpers'
 
 const CHANNEL_RE = new RegExp(`[?&]channel=(${CHANNEL_ID_CHARS})(&|$)`)
-/** A well-formed base58 transaction signature (64 bytes). */
 const APP_SIG = '4wC9xkS7gqVzHZmrMiTbPS1CZV1XFJsTH9r2ofuKaGnGZGU44WR16wEoCAWwmzWb6nV9LMeFizT2ZgnhLYjzCdEz'
 
 type PopupHarness = {
@@ -32,8 +31,6 @@ function harness(config: ConstructorParameters<typeof SoulPassWallet>[0] = {}): 
     return {} as Window
   })
   const sendSpy = vi.fn()
-  // Mirror the real PopupManager.send throw shape so the mock can't drift
-  // from the behavior under test.
   vi.spyOn(popup, 'send').mockImplementation((msg: unknown) => {
     if (!popupOpen) throw new SoulPassError('POPUP_CLOSED', 'Popup is not open')
     sendSpy(msg)
@@ -104,7 +101,7 @@ describe('dual-channel beginSignTransaction', () => {
     const channelId = h.openedPaths[0].match(CHANNEL_RE)![1]
 
     const p = session.send(new Uint8Array([1, 2, 3]))
-    p.catch(() => {}) // cancelled at the end of the test — rejection expected
+    p.catch(() => {})
     await vi.advanceTimersByTimeAsync(10)
 
     const put = calls.find((c) => c.url.endsWith('/mailbox/sign-channels/request'))
@@ -162,9 +159,8 @@ describe('dual-channel beginSignTransaction', () => {
     const session = h.wallet.beginSignTransaction()
     const p = session.send(new Uint8Array([1]))
     await vi.advanceTimersByTimeAsync(10)
-    // Universal-link takeover: the popup window dies without any postMessage.
     h.setPopupOpen(false)
-    await vi.advanceTimersByTimeAsync(2000) // watchdog ticks past 500ms — must not reject
+    await vi.advanceTimersByTimeAsync(2000)
     status = { status: 'completed', signature: APP_SIG }
     await vi.advanceTimersByTimeAsync(2500)
     await expect(p).resolves.toEqual({ signature: APP_SIG })
@@ -197,7 +193,7 @@ describe('dual-channel beginSignTransaction', () => {
     stubRelay(() => status)
     const session = h.wallet.beginSignTransaction()
     h.emit({ type: 'READY' })
-    h.setPopupOpen(false) // takeover happened before the dApp finished building the tx
+    h.setPopupOpen(false)
     const p = session.send(new Uint8Array([1]))
     await vi.advanceTimersByTimeAsync(10)
     status = { status: 'completed', signature: APP_SIG }

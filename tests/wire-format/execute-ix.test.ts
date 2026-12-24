@@ -45,9 +45,6 @@ describe('encodeRemainingAccounts', () => {
   })
 
   it('OR-aggregates isWritable across repeated references', () => {
-    // acc1 referenced as non-writable (in prog2 ix), but also as writable
-    // (in prog1 ix) — the de-duped slot must end up writable, otherwise the
-    // on-chain account scanner would refuse the writable inner mutation.
     const inner: InnerInstruction[] = [
       {
         programId: prog1.toBase58(),
@@ -75,10 +72,6 @@ describe('encodeRemainingAccounts', () => {
       },
     ]
     const result = encodeRemainingAccounts(inner)
-    // Even though prog1 appears as an inner-ix account with isWritable=true,
-    // it was registered as a program ID first, so the OR-aggregation flips
-    // it to writable. This is correct: the same pubkey in both roles MUST be
-    // writable in the outer ix or the inner mutation fails.
     expect(result[0].pubkey.equals(prog1)).toBe(true)
     expect(result[0].isWritable).toBe(true)
   })
@@ -106,23 +99,18 @@ describe('buildExecuteIxData', () => {
     })
 
     expect(data[0]).toBe(MachineWalletDisc.Execute)
-    // max_slot u64 LE at bytes 1..9
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
     expect(view.getBigUint64(1, true)).toBe(0x1122334455667788n)
-    // vault_index u16 LE at bytes 9..11
     expect(view.getUint16(9, true)).toBe(0x0203)
-    // inner_count u32 LE at bytes 11..15
     expect(view.getUint32(11, true)).toBe(1)
-    // Then the encoded inner ix starts: program_id (32) | accounts_len (2) | data_len (2) | entries (2) | data (2)
+    // program_id (32) | accounts_len (2) | data_len (2) | entries (2) | data (2)
     const payloadStart = 15
     expect(data.slice(payloadStart, payloadStart + 32)).toEqual(prog.toBytes())
-    expect(view.getUint16(payloadStart + 32, true)).toBe(1) // accounts_len
-    expect(view.getUint16(payloadStart + 34, true)).toBe(2) // data_len
-    // account entry: index byte + flags byte. encodeRemainingAccounts puts
-    // program IDs first (prog → index 0), then accounts in first-seen order
-    // (acc → index 1). So the inner-ix's only account references index 1.
+    expect(view.getUint16(payloadStart + 32, true)).toBe(1)
+    expect(view.getUint16(payloadStart + 34, true)).toBe(2)
+    // Program ids come first (prog → 0), then accounts (acc → 1).
     expect(data[payloadStart + 36]).toBe(1)
-    expect(data[payloadStart + 37]).toBe(0x01) // FLAG_WRITABLE
+    expect(data[payloadStart + 37]).toBe(0x01)
     expect(data.slice(payloadStart + 38)).toEqual(new Uint8Array([0xde, 0xad]))
   })
 
@@ -143,7 +131,6 @@ describe('buildExecuteIxData', () => {
     expect(view.getUint16(9, true)).toBe(7)
     expect(data[11]).toBe(bumps.length)
     expect(data.slice(12, 12 + bumps.length)).toEqual(bumps)
-    // inner_count u32 LE right after bumps
     expect(view.getUint32(12 + bumps.length, true)).toBe(1)
   })
 
@@ -193,8 +180,7 @@ describe('buildExecuteIxData', () => {
   })
 
   it('rejects > 255 unique accounts (u8 index ceiling)', () => {
-    // One inner ix over 257 distinct accounts: encodeRemainingAccounts gives
-    // indices 0..257 (program first); 256 is the boundary that breaks `index <= 0xff`.
+    // 257 accounts plus the program give indices past 0xff.
     const accounts: PublicKey[] = Array.from({ length: 257 }, () => Keypair.generate().publicKey)
     const innerOverflow: InnerInstruction[] = [
       {

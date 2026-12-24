@@ -1,9 +1,4 @@
 // @vitest-environment node
-//
-// Behavioural guards for the two Execute message hashes. Byte-exact agreement
-// with the chain lives in signed-message-kat.test.ts; what this file adds is
-// that every operand actually reaches the preimage, and that the guard rails
-// (length checks, u8 prefix ceiling) hold.
 import { describe, it, expect } from 'vitest'
 import { Keypair, PublicKey } from '@solana/web3.js'
 import {
@@ -19,9 +14,6 @@ const walletPDA = Keypair.generate().publicKey
 
 const VALID_INNER_HASH = new Uint8Array(32).fill(0xaa)
 
-// Every case pins a deployment explicitly. The domain is part of the signed
-// preimage, so leaving it to a default would make these assertions depend on
-// ambient configuration rather than on the code under test.
 const DEPLOYMENT = 'devnet' as const
 
 describe('computeExecuteMessage', () => {
@@ -51,7 +43,6 @@ describe('computeExecuteMessage', () => {
     expect(computeExecuteMessage({ ...base, innerHash: otherInner })).not.toEqual(a)
     const otherWallet = Keypair.generate().publicKey
     expect(computeExecuteMessage({ ...base, walletPDA: otherWallet })).not.toEqual(a)
-    // The deployment domain is signed too — same operands, different chain.
     expect(computeExecuteMessage({ ...base, deployment: 'mainnet' })).not.toEqual(a)
   })
 
@@ -95,8 +86,6 @@ describe('computeExecuteEphemeralMessage', () => {
   })
 
   it('the two execute paths with identical operands produce different hashes', () => {
-    // A shared tag would let a disc=1 challenge replay against the disc=16
-    // handler — and vice versa. Having two tags is what makes that impossible.
     const plain = computeExecuteMessage({
       walletPDA,
       creationSlot: 100n,

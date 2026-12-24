@@ -1,13 +1,4 @@
 // @vitest-environment node
-/**
- * Instruction-data builders for every MachineWallet instruction other than
- * Execute / ExecuteWithEphemeralSigners / ExecuteBounded (`execute-ix.ts`) and
- * CreateSession (`session.ts`).
- *
- * Where `tests/fixtures/layout_kat.json` (a verbatim copy of the machine-wallet
- * program's vectors) has the instruction it is pinned byte-for-byte; the rest
- * are pinned to the `instruction.rs` decoder's exact-length checks.
- */
 
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -309,11 +300,9 @@ describe('buildSessionExecuteIxData', () => {
 describe('account tables', () => {
   it('match the program handlers', () => {
     expect(GOVERNED_ACCOUNTS).toEqual(['instructions_sysvar', 'wallet (w)', 'fee_payer (s)'])
-    // add_authority.rs / remove_authority.rs read the System Program at accounts[3].
     expect(ADD_AUTHORITY_ACCOUNTS).toEqual([...GOVERNED_ACCOUNTS, 'system_program'])
     expect(REMOVE_AUTHORITY_ACCOUNTS).toEqual([...GOVERNED_ACCOUNTS, 'system_program'])
     expect(EXECUTE_ACCOUNTS).toEqual(['instructions_sysvar', 'wallet (w)', 'fee_payer (s)', 'vault (w)', '…remaining'])
-    // RevokeSession consumes no counter: the wallet is read-only.
     expect(REVOKE_SESSION_ACCOUNTS).toEqual(['instructions_sysvar', 'wallet', 'fee_payer (s)', 'session (w)'])
     expect(CREATE_WALLET_ACCOUNTS).toEqual(['instructions_sysvar', 'payer (s)', 'wallet (w)', 'system_program'])
     expect(SESSION_EXECUTE_ACCOUNTS).toEqual(['session (w)', 'wallet', 'authority (s)', 'vault (w)', '…remaining'])

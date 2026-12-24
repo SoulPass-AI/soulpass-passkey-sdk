@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import { MachineWalletDisc } from '../../src/wire-format/disc'
 
 describe('MachineWalletDisc', () => {
-  // Pinned as data so a typo in `disc.ts` fails here instead of on chain.
   it('is exactly the on-chain instruction.rs dispatcher table', () => {
     expect(MachineWalletDisc).toEqual({
       CreateWallet: 0,

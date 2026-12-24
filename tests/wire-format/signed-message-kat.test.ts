@@ -1,24 +1,6 @@
 /**
- * Cross-language known-answer tests for the signed-message hash.
- *
- * `tests/fixtures/signed_message_kat.json` is a byte-for-byte copy of
- * machine-wallet's `program/tests/vectors/signed_message_kat.json`, produced by
- * the on-chain implementation itself (60 vectors = 20 operations × 3 deployment
- * domains).
- *
- * Why this matters more than a self-consistency test: a signature the chain
- * rejects is a wallet that cannot move funds. Nothing in this repo can detect a
- * hash-format drift on its own, because both sides of a self-check would drift
- * together. These vectors came from the program, so they go red on exactly the
- * side that drifted.
- *
- * Three layers:
- *  1. the hash primitive reproduces every vector;
- *  2. the SDK's tag table is exactly the fixture's tag set — one extra or one
- *     missing tag is a failure;
- *  3. every public `compute*Message` entry point, fed the operands split back
- *     out of the vector's payload parts, lands on the vector's digest — this is
- *     what catches a field fed in the wrong order.
+ * `signed_message_kat.json` is a byte-for-byte copy of the program's vectors. Keep it that way: a self-check cannot
+ * catch drift.
  */
 
 import { readFileSync } from 'node:fs'
@@ -88,7 +70,6 @@ const fixture: Fixture = JSON.parse(
 
 const DEPLOYMENTS: MachineWalletDeployment[] = ['local', 'devnet', 'mainnet']
 
-/** Reverse of {@link deploymentDomain} — fails loudly on an unknown domain. */
 const deploymentFor = (domain: string): MachineWalletDeployment => {
   const deployment = DEPLOYMENTS.find(
     (d) => new TextDecoder().decode(deploymentDomain(d)) === domain,
@@ -110,7 +91,6 @@ const u8 = (b: Uint8Array): number => {
   return b[0]!
 }
 
-/** Split the shared `wallet || creation_slot || counter || max_slot` preamble. */
 const prefix = (
   parts: Uint8Array[],
   deployment: MachineWalletDeployment,
@@ -128,7 +108,6 @@ const prefix = (
   }
 }
 
-/** Expect exactly `n` operands after the preamble, so a shape drift fails. */
 const take = (rest: Uint8Array[], n: number): Uint8Array[] => {
   expect(rest).toHaveLength(n)
   return rest
@@ -136,11 +115,7 @@ const take = (rest: Uint8Array[], n: number): Uint8Array[] => {
 
 type Recompute = (parts: Uint8Array[], d: MachineWalletDeployment) => Uint8Array
 
-/**
- * One public entry point per operation, keyed by the vector-name stem
- * (`<stem>_<deployment>`). `remove_authority_root` is the program's name for
- * the root-signed removal of another authority — `remove_other_v1`.
- */
+/** `remove_authority_root` is the program's name for `remove_other_v1`. */
 const RECOMPUTE: Record<string, Recompute> = {
   create_wallet: ([wallet, maxSlot, scheme, authority, ...extra], deployment) => {
     expect(extra).toHaveLength(0)
@@ -308,7 +283,6 @@ const RECOMPUTE: Record<string, Recompute> = {
   },
 }
 
-/** The entry point for a vector, by its name stem; a missing one names the stem. */
 const recomputeFor = (vectorName: string): Recompute => {
   const stem = vectorName.replace(/_(local|devnet|mainnet)$/, '')
   const recompute = RECOMPUTE[stem]
@@ -318,7 +292,6 @@ const recomputeFor = (vectorName: string): Recompute => {
 
 describe('signed-message KATs', () => {
   it('carries 60 vectors (20 operations × 3 deployment domains)', () => {
-    // A shrunken fixture must not quietly pass as "all vectors matched".
     expect(fixture.vectors).toHaveLength(60)
   })
 
@@ -333,7 +306,6 @@ describe('signed-message KATs', () => {
     }
   })
 
-  /** Review focus 4: one tag more or one tag fewer in code is a failure. */
   it('tagSetMatchesKat: the SDK tag table is exactly the fixture tag set', () => {
     const codeTags = Object.values(MACHINE_WALLET_TAGS)
     expect(new Set(codeTags).size).toBe(codeTags.length)
@@ -353,10 +325,7 @@ describe('signed-message KATs', () => {
   })
 })
 
-/**
- * The counter each operation binds, by the program's field name in the vector.
- * Pins the typed-counter API to the contract's replay domains.
- */
+/** Field names are the program's. */
 const COUNTER_FIELD: Record<string, string> = {
   execute: 'fundsNonce',
   execute_ephemeral: 'fundsNonce',
@@ -398,7 +367,6 @@ describe('every compute*Message entry point against the contract vectors', () =>
     )
   })
 
-  // Every vector, every domain: the entry points must track the domain too.
   it.each(fixture.vectors.map((v) => [v.name, v] as const))('%s', (_name, vector) => {
     const actual = recomputeFor(vector.name)(
       vector.payload_parts_hex.map(hexToBytes),
@@ -426,15 +394,9 @@ describe('authority message guards', () => {
     maxSlot: 200n,
     deployment: 'devnet' as const,
   }
-  // Distinct N, S, G so a counter fed into the wrong slot changes the hash.
   const base = { ...scope, fundsNonce: 5n, sessionNonce: 11n, governanceNonce: 19n }
   const pubkey = Uint8Array.from([0x02, ...new Uint8Array(32).fill(0x42)])
 
-  /**
-   * AddAuthority and its proof-of-possession differ only by a trailing
-   * threshold byte. If they ever collapsed into one preimage, a joiner's proof
-   * would count as an owner's approval.
-   */
   it('approval and proof-of-possession never share a hash', () => {
     const args = { ...base, newSigScheme: 3, newPubkey: pubkey }
     expect(hex(computeAddAuthorityMessage({ ...args, newThreshold: 2 }))).not.toBe(
@@ -442,7 +404,6 @@ describe('authority message guards', () => {
     )
   })
 
-  /** Same payload, different tag: a self-removal can never authorize removing someone else. */
   it('remove_self and remove_other never share a hash', () => {
     const args = { ...base, sigScheme: 3, pubkey, newThreshold: 1 }
     expect(hex(computeRemoveSelfMessage(args))).not.toBe(hex(computeRemoveOtherMessage(args)))
@@ -467,7 +428,6 @@ describe('authority message guards', () => {
     const msg = (fundsNonce: bigint, sessionNonce: bigint, priorGeneration: bigint) =>
       hex(computeCreateSessionMessage({ ...scope, fundsNonce, sessionNonce, priorGeneration, sessionDataHash: hash }))
     expect(msg(5n, 11n, 0n)).not.toBe(msg(11n, 5n, 0n))
-    // A create (0) and the renewal of a specific incarnation are distinct approvals.
     expect(msg(5n, 11n, 0n)).not.toBe(msg(5n, 11n, 4n))
     expect(msg(5n, 11n, 4n)).not.toBe(msg(5n, 4n, 11n))
   })
@@ -529,12 +489,6 @@ describe('header framing invariants', () => {
     ).toThrow(RangeError)
   })
 
-  /**
-   * The length prefixes exist precisely so moving bytes across the domain/tag
-   * boundary changes the hash. Without them, ("domain_a", "b_tag") and
-   * ("domain_ab", "_tag") would share a preimage. Mirrors the contract's
-   * `header_boundary_shift_changes_hash`.
-   */
   it('separates the domain and tag segments', () => {
     const encoder = new TextEncoder()
     const a = hashSignedMessage({ deployment: 'devnet', tag: encoder.encode('b_tag'), payloadParts })

@@ -1,10 +1,5 @@
 // @vitest-environment node
-//
-// Forced to node because jsdom's globalThis doesn't expose the BigInt math
-// `PublicKey.findProgramAddressSync` uses for the Ed25519 on-curve check;
-// every PDA derivation in jsdom fails with "Unable to find a viable program
-// address nonce" even for inputs that work natively. Other tests stay on
-// jsdom (default in vitest.config.ts) — this is a per-file override.
+// jsdom breaks the on-curve check in `findProgramAddressSync`.
 import { describe, it, expect } from 'vitest'
 import { Keypair, PublicKey } from '@solana/web3.js'
 import {
@@ -13,8 +8,7 @@ import {
 } from '../src/ephemeral-signers'
 import { MAX_EPHEMERAL_SIGNERS } from '../src/wire-format/constants'
 
-// Canonical machine-wallet program ID (mirrors lib.rs `declare_id!`). Embedded
-// directly so the test never depends on a constants module that might drift.
+// The program's `declare_id!`, inlined so the test cannot drift with a constants module.
 const MACHINE_WALLET_PROGRAM_ID = new PublicKey(
   'SouLi11jcPZGRS1yBfJDxcrDAWHNvJeSwph8pxZWzYw',
 )
@@ -41,13 +35,10 @@ describe('deriveEphemeralSigners', () => {
     expect(out1[1]!.pubkey.equals(out2[1]!.pubkey)).toBe(true)
     expect(out1[0]!.index).toBe(0)
     expect(out1[1]!.index).toBe(1)
-    // Distinct slot indices must produce distinct PDAs.
     expect(out1[0]!.pubkey.equals(out1[1]!.pubkey)).toBe(false)
   })
 
   it('rotates PDAs when nonce changes — replay protection', () => {
-    // Same wallet, same slot, different nonce → different PDA. This is the
-    // property the program relies on to refuse a relayed re-broadcast.
     const a = deriveEphemeralSigners({
       walletAddress,
       walletNonce: 100n,
@@ -81,9 +72,6 @@ describe('deriveEphemeralSigners', () => {
   })
 
   it('matches the on-chain seeds layout — derivable bump-by-bump', () => {
-    // Cross-check against a manual PublicKey.findProgramAddressSync using the
-    // exported seed prefix. Catches regressions where seed order or types
-    // diverge from the on-chain processor.
     const nonce = 7n
     const count = 3
     const out = deriveEphemeralSigners({
@@ -130,7 +118,6 @@ describe('deriveEphemeralSigners', () => {
         count: MAX_EPHEMERAL_SIGNERS + 1,
       }),
     ).toThrow(RangeError)
-    // In range but not an integer: would otherwise loop ceil(count) times.
     expect(() => deriveEphemeralSigners({ ...baseArgs, count: 1.5 })).toThrow(RangeError)
     expect(() => deriveEphemeralSigners({ ...baseArgs, count: Number.NaN })).toThrow(RangeError)
   })

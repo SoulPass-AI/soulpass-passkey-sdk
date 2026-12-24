@@ -21,14 +21,8 @@ import type {
 import { envelopeResponse, TEST_VAULT } from './helpers'
 
 /**
- * Swap in a storage implementation. Each SoulPassPayments reads the salt once,
- * so a harness() built after this call observes the new storage.
- *
- * This defines the whole `localStorage` property rather than spying on
- * `Storage.prototype`: under this jsdom build `globalThis.localStorage` is a plain
- * object that does not inherit from `Storage`, so prototype spies never reach it and
- * `clear()` does not exist. Passing `null` installs a throwing implementation — the
- * privacy-mode / partitioned-storage case.
+ * Defines the whole `localStorage` property: under this jsdom build it does not inherit from `Storage`, so prototype
+ * spies never reach it. `null` installs a throwing one.
  */
 function installLocalStorage(store: Record<string, string> | null): () => void {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -89,15 +83,11 @@ const EVM_OPTION: PaymentSettlementOption = {
   recipient: '0x3333333333333333333333333333333333333333',
 }
 
-/** Wrap an intent in the retrieve response shape the payment API now returns. */
 function retrieved(intent: PaymentIntent) {
   return { paymentIntent: intent, displayToken: DISPLAY_TOKEN }
 }
 
-/**
- * Swap in a tab-scoped sessionStorage. Mirrors installLocalStorage above; the
- * suite runs in node, where `globalThis.sessionStorage` does not exist at all.
- */
+/** `sessionStorage` does not exist in node. */
 function installSessionStorage(store: Record<string, string>): () => void {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
   const impl = {
@@ -127,7 +117,7 @@ function paymentIntent(overrides: Partial<PaymentIntent> = {}): PaymentIntent {
   }
 }
 
-/** What an honest server creates for `input`: its price at 6 decimals, one option per requested route. */
+/** An honest server's intent: the input's price at 6 decimals, one option per route. */
 function directIntent(input: CreateDirectPaymentInput): PaymentIntent {
   const [whole, fraction = ''] = input.amount.split('.')
   const money = (value: bigint) => ({ value: value.toString(), decimals: 6, currency: input.currency })
@@ -191,7 +181,6 @@ function evmPrepared(): PreparedPayment {
 }
 
 function harness(options: {
-  /** Rewrites the intent an honest server would create. */
   created?: (intent: PaymentIntent) => PaymentIntent
   accounts?: PaymentAccount[]
   prepare?: PaymentIntentProvider['prepare']
@@ -221,7 +210,6 @@ function harness(options: {
       return { paymentIntent: created, clientSecret: CLIENT_SECRET, displayToken: DISPLAY_TOKEN }
     }),
     retrieve: vi.fn(options.retrieve ?? (async () => retrieved(paymentIntent()))),
-    // A direct intent's prepare locks the option that create made.
     prepare: vi.fn(options.prepare ?? (async () => {
       const prepared = solanaPrepared()
       if (!created) return prepared
@@ -260,8 +248,6 @@ describe('SoulPassPayments', () => {
     expect(h.provider.retrieve).not.toHaveBeenCalled()
 
     const result = await session.confirm()
-    // Store mode: the display token comes out of the retrieve response and
-    // must reach the wallet leg so the popup can fetch canonical state.
     expect(h.getPaymentAccounts).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'pi_siya_123' }),
       DISPLAY_TOKEN,
@@ -296,8 +282,6 @@ describe('SoulPassPayments', () => {
 
     await h.payments.beginPayment(CLIENT_SECRET).confirm()
     expect(h.notifyPreparing).toHaveBeenCalledWith(SOLANA_OPTION.id)
-    // Ordering is the whole point: a notice after prepare() returns would
-    // leave the popup frozen for exactly the window it is meant to cover.
     expect(order).toEqual(['notify', 'prepare'])
   })
 
@@ -402,8 +386,6 @@ describe('SoulPassPayments', () => {
       recipients: { solana: SOLANA_OPTION.recipient },
       reference: 'order-7',
     })
-    // The human price goes over the wire as-is: the payment API scales it with
-    // the configured asset's decimals, so no token table lives in this SDK.
     expect(h.provider.createDirect).toHaveBeenCalledWith(expect.objectContaining({
       amount: '10.50',
       currency: 'USDC',
@@ -411,8 +393,6 @@ describe('SoulPassPayments', () => {
       reference: 'order-7',
       idempotencyKey: expect.stringMatching(/^sdk_ref_[0-9a-f]{40}$/),
     }))
-    // Direct mode: the display token issued at create reaches the wallet leg,
-    // so the popup renders server-canonical state, not the relayed intent.
     expect(h.getPaymentAccounts).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'pi_siya_123' }),
       DISPLAY_TOKEN,
@@ -426,8 +406,6 @@ describe('SoulPassPayments', () => {
       paymentIntent: directIntent(input),
       clientSecret: CLIENT_SECRET,
     }) as never)
-    // The wallet hard-fails a checkout without a token; failing here instead
-    // turns a dead popup into a typed error at the merchant boundary.
     await expect(h.payments.pay({
       amount: '10.50',
       recipients: { solana: SOLANA_OPTION.recipient },
@@ -514,13 +492,11 @@ describe('SoulPassPayments', () => {
         recipients: { solana: SOLANA_OPTION.recipient },
       })).rejects.toMatchObject({ code: 'PAYMENT_STATUS_UNKNOWN' })
 
-      // The tab-scoped record carries both capabilities under the v2 key.
       expect(JSON.parse(store['soulpass_direct_payment_v2:pi_siya_123'])).toEqual({
         clientSecret: CLIENT_SECRET,
         displayToken: DISPLAY_TOKEN,
       })
 
-      // A reload = a fresh client with empty memory but the same tab storage.
       const reloaded = harness({
         retrieve: async () => retrieved(paymentIntent({
           status: 'processing',
@@ -544,8 +520,6 @@ describe('SoulPassPayments', () => {
       currency: 'USDT',
       recipients: { solana: SOLANA_OPTION.recipient },
     })
-    // Adding a stablecoin must not require an SDK release: the server owns the
-    // asset catalog, so an unknown code is its call to accept or reject.
     expect(h.provider.createDirect).toHaveBeenCalledWith(
       expect.objectContaining({ amount: '10.50', currency: 'USDT' }),
     )
@@ -591,10 +565,7 @@ describe('SoulPassPayments', () => {
   })
 
   it('does not derive the idempotency key from the reference alone', async () => {
-    // An unsalted key is sha256(order id) — computable by anyone who can guess the
-    // order id, which is enough to pre-create an intent under it and permanently
-    // break that checkout. Pinning the exact value is the point of this test: it is
-    // the equality an attacker needs and the one this must never satisfy.
+    // An unsalted key would be sha256(order id), which an attacker can compute.
     const reference = 'order-7'
     const unsalted = bytesToHex(sha256(new TextEncoder().encode(reference)).slice(0, 20))
 
@@ -622,9 +593,6 @@ describe('SoulPassPayments', () => {
       firstBrowser()
     }
 
-    // Same origin, different browser: no shared salt, so no shared key — which is
-    // what stops one shopper's idempotent replay from handing another shopper the
-    // first one's client secret.
     const secondBrowser = installLocalStorage({})
     try {
       const h = harness()
@@ -682,8 +650,6 @@ describe('SoulPassPayments', () => {
     ['an untyped wallet error', new Error('third-party wallet crashed')],
   ])('%s during execute is status unknown, keeps recovery and names the intent', async (_, cause) => {
     const h = harness()
-    // Any wallet — built-in or third-party — may have broadcast before failing;
-    // the client, not the wallet, owns that classification.
     h.execute.mockRejectedValue(cause)
     const err = await h.payments.pay({
       amount: '10.50',
@@ -699,7 +665,6 @@ describe('SoulPassPayments', () => {
     expect(isUserDeclined(err)).toBe(false)
     expect(h.provider.complete).not.toHaveBeenCalled()
 
-    // The client secret survived, so the merchant can still learn the truth.
     await expect(h.payments.retrieveDirectPayment('pi_siya_123')).resolves.toMatchObject({
       id: 'pi_siya_123',
     })
@@ -733,9 +698,6 @@ describe('SoulPassPayments', () => {
 
   it('returns STATUS_UNKNOWN with the transaction id when completion fails', async () => {
     const h = harness({ complete: async () => { throw new Error('response lost') } })
-    // retryable === false is the pin that matters: a transaction id exists, so a
-    // generic `if (err.retryable) retry()` branch must never see true here —
-    // that branch re-running pay() is the double-charge path.
     await expect(h.payments.beginPayment(CLIENT_SECRET).confirm()).rejects.toMatchObject({
       code: 'PAYMENT_STATUS_UNKNOWN',
       paymentIntentId: 'pi_siya_123',
@@ -770,10 +732,8 @@ describe('SoulPassPayments', () => {
 
     const first = h.payments.pay(input)
     await expect(h.payments.pay(input)).rejects.toMatchObject({ code: 'PAYMENT_IN_PROGRESS' })
-    // The rejection must precede any popup work — one checkout, one window.
     expect(h.beginPaymentAuthorization).toHaveBeenCalledTimes(1)
 
-    // Let the first checkout reach its pending complete() before releasing it.
     await vi.waitFor(() => expect(h.provider.complete).toHaveBeenCalled())
     finishComplete(paymentIntent({
       status: 'succeeded',
@@ -782,7 +742,6 @@ describe('SoulPassPayments', () => {
     }))
     await expect(first).resolves.toMatchObject({ transactionId: SOLANA_SIGNATURE })
 
-    // The slot frees the moment the pending payment settles.
     vi.mocked(h.provider.complete).mockResolvedValue(paymentIntent({
       status: 'succeeded',
       settlement: SOLANA_OPTION,
@@ -855,8 +814,6 @@ describe('SoulPassPayments', () => {
   it('keeps the wallet-side code instead of flattening it into the payment layer', async () => {
     const h = harness()
     h.execute.mockRejectedValue(new SoulPassError('USER_REJECTED', 'user declined'))
-    // A decline is not a payment failure — merchants branch on this to stay
-    // silent rather than showing an error, so the code must survive the leg.
     await expect(h.payments.beginPayment(CLIENT_SECRET).confirm()).rejects.toMatchObject({
       code: 'USER_REJECTED',
     })
@@ -959,8 +916,6 @@ describe('HttpPaymentIntentProvider', () => {
       baseUrl: 'https://pay.soulpass.ai/v1',
       fetch: notFound,
     })
-    // Create sends no secret, so 401/403/404 cannot mean "bad secret" — the
-    // usual cause is a wrong paymentApiUrl, and the message must say so.
     await expect(provider.createDirect({
       idempotencyKey: 'sdk_12345678',
       amount: '10.50',
@@ -970,7 +925,6 @@ describe('HttpPaymentIntentProvider', () => {
       code: 'PAYMENT_API_ERROR',
       message: expect.stringContaining('paymentApiUrl'),
     })
-    // Credentialed endpoints keep the secret-focused mapping.
     await expect(provider.retrieve(CLIENT_SECRET)).rejects.toMatchObject({
       code: 'INVALID_CLIENT_SECRET',
     })
@@ -989,8 +943,7 @@ describe('HttpPaymentIntentProvider', () => {
   })
 
   it('classifies a v1 conflict as an unpayable intent and keeps the envelope message', async () => {
-    // Business code 12003 projected to HTTP 409 — this is what "already
-    // settled" and "quote window passed" both look like on the wire.
+    // Business code 12003 is sent as HTTP 409.
     const provider = new HttpPaymentIntentProvider({
       baseUrl: 'https://pay.soulpass.ai/v1',
       fetch: async () => new Response(
@@ -1020,7 +973,6 @@ describe('HttpPaymentIntentProvider', () => {
     await expect(provider.retrieve(CLIENT_SECRET)).rejects.toMatchObject({
       code: 'PAYMENT_API_ERROR',
       message: 'Feature under development',
-      // `status >= 500` would have made this retryable forever.
       retryable: false,
     })
   })
@@ -1035,7 +987,7 @@ describe('HttpPaymentIntentProvider', () => {
         { status: 422, headers: { 'Content-Type': 'application/json' } },
       ),
     })
-    // Business code 501 is BUSINESS_ERROR and maps to HTTP 422 — never to 501.
+    // Business code 501 maps to HTTP 422, never to 501.
     await expect(provider.retrieve(CLIENT_SECRET)).rejects.toMatchObject({
       code: 'PAYMENT_API_ERROR',
       message: 'Business error',

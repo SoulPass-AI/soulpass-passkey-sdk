@@ -2,10 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { SoulPassWallet } from '../src/wallet'
 import { PopupManager } from '../src/popup-manager'
 
-// Runtime guardrail: an integration mistake that fails silently in production
-// (popup downgraded to a tab) must announce itself in the console at the
-// moment it happens.
-
 describe('user-activation warning', () => {
   let warnSpy: ReturnType<typeof vi.spyOn>
   let openSpy: ReturnType<typeof vi.spyOn>
@@ -46,9 +42,6 @@ describe('user-activation warning', () => {
   })
 })
 
-// Layering: `./payments` is an application layer above core. If core ever
-// imports from it again, the wire types have drifted back into the feature
-// module and `SoulPassWallet`'s public signatures split across two homes.
 describe('module layering', () => {
   const CORE = [
     'types.ts', 'wallet.ts', 'index.ts', 'popup-manager.ts', 'protocol.ts',

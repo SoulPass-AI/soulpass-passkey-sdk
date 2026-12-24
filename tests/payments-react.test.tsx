@@ -6,11 +6,6 @@ import { PaymentError } from '../src/payments/errors'
 import { SoulPassError } from '../src/errors'
 import type { PaymentResult } from '../src/payments/types'
 
-// The hook's contract is entirely about what a merchant does NOT have to write:
-// no decline branch, no double-submit guard, no client lifecycle. Each test below is
-// one of those omissions, so a regression shows up as merchant code that has to come
-// back rather than as a failing assertion nobody can interpret.
-
 const pay = vi.fn()
 const retrieveDirectPayment = vi.fn()
 const createSoulPassPayments = vi.fn(() => ({ pay, retrieveDirectPayment }))
@@ -81,8 +76,6 @@ describe('useSoulPassPayments', () => {
       returned = await latest!.pay(INPUT)
     })
 
-    // The whole point: a merchant that never writes a catch block still does not
-    // show an error toast when someone closes the wallet window.
     expect(returned).toBeNull()
     expect(latest!.error).toBeNull()
     expect(latest!.result).toBeNull()
@@ -106,8 +99,6 @@ describe('useSoulPassPayments', () => {
     }))
     render(<Probe />)
 
-    // Rejects instead of resolving null: a null here is indistinguishable from
-    // a decline, and a merchant that re-enables "Pay" on null charges twice.
     await act(async () => {
       await expect(latest!.pay(INPUT)).rejects.toMatchObject({
         code: 'PAYMENT_STATUS_UNKNOWN',
@@ -116,11 +107,9 @@ describe('useSoulPassPayments', () => {
     })
 
     expect(latest!.statusUnknown).toBe(true)
-    // Extracted from the error so no consumer has to cast `error` to reach it.
     expect(latest!.unknownPaymentIntentId).toBe('pi_1')
     expect(latest!.error).toMatchObject({ code: 'PAYMENT_STATUS_UNKNOWN' })
 
-    // recover() needs no argument: it targets the flagged intent.
     retrieveDirectPayment.mockResolvedValue({ id: 'pi_1', status: 'processing' })
     await act(async () => {
       await latest!.recover()
@@ -141,8 +130,6 @@ describe('useSoulPassPayments', () => {
     render(<Probe />)
 
     await act(async () => {
-      // Both calls happen before any re-render, so `paying` is still false for the
-      // second one — state cannot be the guard here, and this is why there is a ref.
       await Promise.all([latest!.pay(INPUT), latest!.pay(INPUT)])
     })
 

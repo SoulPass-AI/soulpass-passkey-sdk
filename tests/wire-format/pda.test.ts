@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Forced to node: jsdom breaks PublicKey PDA derivation (see ephemeral-signers.test.ts).
+// jsdom breaks PublicKey PDA derivation.
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -21,7 +21,6 @@ const layoutKat = JSON.parse(
 const PROGRAM_ID = new PublicKey(MACHINE_WALLET_PROGRAM_ADDRESS)
 const enc = new TextEncoder()
 
-/** The 33 slot bytes of the KAT's ML-DSA-44 owner. */
 const AUTHORITY33 = Uint8Array.of(
   ...katField('ml_dsa_44_owner_derivation', 'public_key_sha256'),
   ...katField('ml_dsa_44_owner_derivation', 'bump'),
@@ -50,8 +49,7 @@ describe('deriveWalletPda', () => {
     const bump = katField('wallet_2auth_ml_dsa_root_pending_recovery', 'bump')
     expect(walletId).toHaveLength(32)
     expect(bump).toHaveLength(1)
-    // The KAT id and bump are synthetic layout bytes, not a real derivation:
-    // derive the canonical bump for the same id and prove it round-trips.
+    // The KAT id and bump are synthetic, not a real derivation.
     const [address, canonical] = PublicKey.findProgramAddressSync(
       [enc.encode(WALLET_SEED), walletId],
       PROGRAM_ID,
@@ -72,7 +70,6 @@ describe('deriveWalletPda', () => {
     const { address, bump } = deriveWalletPda(AUTHORITY33)
     expect(address.equals(expected)).toBe(true)
     expect(bump).toBe(expectedBump)
-    // Canonical bump round-trips through createProgramAddressSync.
     expect(
       PublicKey.createProgramAddressSync(
         [enc.encode(WALLET_SEED), keccak_256(AUTHORITY33), new Uint8Array([bump])],

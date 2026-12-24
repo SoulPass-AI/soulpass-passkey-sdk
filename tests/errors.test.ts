@@ -4,11 +4,6 @@ import { SoulPassError, isSoulPassError } from '../src/errors'
 import { InAppBrowserError } from '../src/environment'
 import { setupPopupSpies, connectedWallet as connected } from './helpers'
 
-// The typed-error contract: every rejection a dApp can observe from the
-// integration surface carries a machine-readable `code`, and the message
-// keeps the historical "CODE: detail" prefix so pre-0.3 string-matchers
-// keep working. These tests pin both halves.
-
 async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
   try {
     await promise
@@ -99,8 +94,6 @@ describe('typed error contract', () => {
     vi.spyOn(w['popup'], 'isOpen', 'get').mockReturnValue(true)
     const session = w.beginBatchSignTransaction()
     getOnMessage()?.({ type: 'READY' })
-    // First send stays pending until cancel() below rejects it — keep the
-    // handler attached so the rejection isn't unhandled.
     const first = session.send(new Uint8Array([1])).catch((e) => e)
     await expect(codeOf(session.send(new Uint8Array([2])))).resolves.toBe('SEND_IN_FLIGHT')
     session.cancel()

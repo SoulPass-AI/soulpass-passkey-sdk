@@ -1,9 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import * as C from '../../src/wire-format/constants'
 
-// Every value mirrors machine-wallet program/src (state.rs, instruction.rs,
-// processor/{mod,create_session,recovery}.rs). Pinned as data so
-// a drift fails here instead of on chain.
+// Mirrors machine-wallet program/src.
 describe('machine-wallet constants', () => {
   it('account tags', () => {
     expect(C.WALLET_ACCOUNT_TAG).toBe(0x57)

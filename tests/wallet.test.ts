@@ -26,10 +26,6 @@ describe('SoulPassWallet', () => {
     const handler = vi.fn()
     wallet.on('connect', handler)
 
-    // publicKey === walletAddress is the wire-level invariant — both
-    // carry the vault PDA. Pre-dedup the test passed two different
-    // strings, which the SDK never produced and which masked the
-    // SSoT bug this dedup eliminates.
     const vault = '7xKXjJ8x9kN3mNpQrStuvWxY1zZ2aAbBcCdDeEfFgG'
     const acct = '4rL8RczAsg3MHfJkMPXN5pzGYrmE1EWQP6pJqBrxVo'
     wallet['handleConnectSuccess']({
@@ -97,9 +93,6 @@ describe('SoulPassWallet', () => {
     vi.spyOn(w['popup'], 'close').mockImplementation(() => {})
 
     void w.connect()
-    // Popup handshake — the SDK only sends CONNECT after READY arrives, so the
-    // forwarding bug is invisible until a real popup is loaded. Synthesizing
-    // READY here exercises the same code path under unit-test latency.
     onMessage?.({ type: 'READY' })
 
     expect(sendSpy).toHaveBeenCalledTimes(1)
@@ -111,19 +104,10 @@ describe('SoulPassWallet', () => {
   })
 
   describe('beginSignTransaction (two-phase)', () => {
-    /**
-     * The whole point of the two-phase API is to keep `popup.open()` on the
-     * synchronous click-handler tick. These tests pin the state machine so a
-     * refactor that re-orders open/send/onMessage can't silently re-introduce
-     * the popup-becomes-a-tab regression.
-     */
     it('opens the popup synchronously (preserves user gesture)', () => {
       const w = connected()
       const { openSpy } = setupPopupSpies(w)
       w.beginSignTransaction()
-      // Same-tick assertion — open() must have fired before any microtask hop.
-      // Since the dual-channel flow the path carries a relay channel id so an
-      // iOS universal-link takeover knows which mailbox to claim.
       expect(openSpy).toHaveBeenCalledWith(
         expect.stringMatching(new RegExp(`^/wallet/sign\\?channel=${CHANNEL_ID_CHARS}$`)),
         expect.any(Function),
@@ -135,16 +119,13 @@ describe('SoulPassWallet', () => {
       const { sendSpy, getOnMessage } = setupPopupSpies(w)
       const session = w.beginSignTransaction()
 
-      // Caller calls send before popup has loaded — must NOT send yet.
       void session.send(new Uint8Array([1, 2, 3]))
       expect(sendSpy).not.toHaveBeenCalled()
 
-      // Popup boots → SDK flushes the queued SIGN_TRANSACTION message.
       getOnMessage()?.({ type: 'READY' })
       expect(sendSpy).toHaveBeenCalledTimes(1)
       const message = sendSpy.mock.calls[0][0] as { type: string; payload: Record<string, unknown> }
       expect(message.type).toBe('SIGN_TRANSACTION')
-      // The wallet is named by its identity (state PDA), never the vault; the vault moved is an index.
       expect(message.payload).toEqual({
         transaction: 'AQID',
         walletAddress: TEST_STATE,
@@ -178,11 +159,9 @@ describe('SoulPassWallet', () => {
       const { sendSpy, getOnMessage } = setupPopupSpies(w)
       const session = w.beginSignTransaction()
 
-      // Popup ready first → no queued payload to flush yet.
       getOnMessage()?.({ type: 'READY' })
       expect(sendSpy).not.toHaveBeenCalled()
 
-      // Caller's tx-build resolves → send() posts straightaway.
       void session.send(new Uint8Array([1, 2, 3]))
       expect(sendSpy).toHaveBeenCalledTimes(1)
     })
@@ -194,7 +173,6 @@ describe('SoulPassWallet', () => {
       getOnMessage()?.({ type: 'READY' })
 
       const promise = session.send(new Uint8Array([1, 2, 3]))
-      // The popup answers with the matching id — pull it off the spy.
       const messageId = (
         vi.mocked(w['popup'].send).mock.calls[0][0] as { id: string }
       ).id
@@ -221,9 +199,6 @@ describe('SoulPassWallet', () => {
       const session = w.beginSignTransaction()
       getOnMessage()?.({ type: 'READY' })
 
-      // First call wires up the pending promise but never resolves (no
-      // SIGN_SUCCESS injected). Second call must reject immediately so a
-      // confused caller can't accidentally double-spend.
       void session.send(new Uint8Array([1]))
       await expect(session.send(new Uint8Array([2]))).rejects.toThrow(/single-shot/)
     })
@@ -282,8 +257,6 @@ describe('SoulPassWallet', () => {
       expect(sendSpy).not.toHaveBeenCalled()
 
       getOnMessage()?.({ type: 'READY' })
-      // The display token rides the first leg so the popup can fetch canonical
-      // intent state itself; the relayed intent is only a first-paint hint.
       expect(sendSpy).toHaveBeenCalledWith({
         type: 'PAYMENT_DISCOVER',
         id: expect.any(String),
@@ -358,9 +331,6 @@ describe('SoulPassWallet', () => {
       })
       await accountsPromise
 
-      // The payer rejects in the popup while the SDK is mid-prepare: neither
-      // leg is pending, so without the held error this would surface as a
-      // generic CANCELLED and the merchant could not stay silent on a decline.
       getOnMessage()?.({
         type: 'ERROR',
         id,
@@ -388,9 +358,6 @@ describe('SoulPassWallet', () => {
       })
 
       await expect(accountsPromise).rejects.toMatchObject({ code: 'PASSKEY_FAILED' })
-      // The wallet keeps its error screen open so the user can read it; the SDK
-      // detaches its channel but must not close a window it does not own the
-      // explanation for.
       expect(closeSpy).not.toHaveBeenCalled()
     })
 
@@ -409,7 +376,6 @@ describe('SoulPassWallet', () => {
         submissionPath: '/v1/wallet/solana/tx/submit' as const,
       }
 
-      /** Drive a checkout up to "PAYMENT_EXECUTE posted into a live popup". */
       async function executing(isOpen?: () => boolean) {
         const w = connected()
         const spies = setupPopupSpies(w, isOpen)
@@ -445,8 +411,6 @@ describe('SoulPassWallet', () => {
         }
       })
 
-      // The wallet reports raw codes; turning post-execute endings into
-      // PAYMENT_STATUS_UNKNOWN is the payments client's job (payments.test.ts).
       it('closing the window after execute reports the raw POPUP_CLOSED', async () => {
         vi.useFakeTimers()
         try {
@@ -525,9 +489,6 @@ describe('SoulPassWallet', () => {
   })
 
   describe('connect() popup-close watchdog', () => {
-    // A user who opens the connect popup and then closes it via the OS ✕
-    // produces no postMessage at all. Without a watchdog the connect()
-    // promise never settles and the dApp's "Connecting…" state spins forever.
     it('rejects with POPUP_CLOSED when the user closes the connect popup', async () => {
       vi.useFakeTimers()
       try {
@@ -536,8 +497,6 @@ describe('SoulPassWallet', () => {
         setupPopupSpies(w, () => open)
 
         const promise = w.connect()
-        // Attach the rejection expectation BEFORE advancing timers so the
-        // rejection is observed, not unhandled.
         const expectation = expect(promise).rejects.toMatchObject({ code: 'POPUP_CLOSED' })
         open = false
         await vi.advanceTimersByTimeAsync(1000)
@@ -572,8 +531,6 @@ describe('SoulPassWallet', () => {
         })
         await expect(promise).resolves.toMatchObject({ walletAddress: vault })
 
-        // Popup is closed after success — the (cleared) watchdog must not
-        // fire and flip anything.
         open = false
         await vi.advanceTimersByTimeAsync(2000)
         expect(w.connected).toBe(true)

@@ -1,6 +1,4 @@
 // @vitest-environment node
-// Mirrors the quorum checks in machine-wallet set_threshold.rs, recovery.rs,
-// add_authority.rs and remove_authority.rs (spec D4 "Quorum").
 import { describe, it, expect } from 'vitest'
 import { governanceQuorum, assertGovernanceQuorum } from '../src/governance-quorum'
 import { SigScheme, type WalletAuthoritySlot } from '../src/wallet-state'

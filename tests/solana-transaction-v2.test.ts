@@ -18,7 +18,6 @@ const unsigned = () => compileV2Transaction({
   instructions: [SystemProgram.transfer({ fromPubkey: solanaTypedSignerAddress(typed), toPubkey: sponsor.publicKey, lamports: 1n })],
 })
 
-/** What a client hands the sponsor: the typed signer has signed, the Ed25519 fee payer has not. */
 function sponsored(): Uint8Array {
   const tx = unsigned()
   tx.addTypedSignature({ publicKey: typed.publicKey, signature: new Uint8Array(2420).fill(7) })

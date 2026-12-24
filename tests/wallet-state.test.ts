@@ -6,11 +6,6 @@ import { SigScheme, predictNextExecuteNonce, walletAccountSize } from '../src/wa
 
 const PROGRAM = new Key(MACHINE_WALLET_PROGRAM_ADDRESS)
 
-/**
- * Stub Connection: only `getAccountInfo` is exercised, so we accept the
- * narrow shape predictNextExecuteNonce actually depends on without dragging
- * the full @solana/web3.js Connection class into the test.
- */
 function makeConnection(
   impl: (address: PublicKey) => Promise<AccountInfo<Buffer> | null>,
 ): Connection {
@@ -19,24 +14,20 @@ function makeConnection(
   } as unknown as Connection
 }
 
-// Build a synthetic single-authority 'W' account (153-byte header + one slot)
-// that survives parseWalletState's full validation. Filler is `0xAA` so a
-// mis-aligned read surfaces as a wrong value rather than a coincidental zero;
-// only the fields the decoder checks are set (offsets from `state.rs`).
+// Offsets from `state.rs`; the 0xAA filler makes a misaligned read visible.
 function makeAccountBody(nonce: bigint): Buffer {
   const buf = Buffer.alloc(walletAccountSize(1), 0xaa)
-  buf[0] = 0x57 // 'W'
-  buf[34] = 1 // threshold
-  buf[35] = 1 // authority_count
+  buf[0] = 0x57
+  buf[34] = 1
+  buf[35] = 1
   buf.writeBigUInt64LE(nonce, 36)
   // root (52) and authority 0 (153): the same key.
   for (const off of [52, 153]) buf[off] = SigScheme.MlDsa44
   // pending_root (94) EMPTY: 0xFF || 33 zero bytes, recovery_eta (128) = 0.
   buf[94] = 0xff
   buf.fill(0, 95, 136)
-  buf[136] = 0 // recovery_threshold
-  // session_nonce (137) and governance_nonce (145) differ from N, so reading
-  // the wrong counter as the Execute nonce fails.
+  buf[136] = 0
+  // session_nonce (137) and governance_nonce (145) differ from N.
   buf.writeBigUInt64LE(0x0b0b_0b0bn, 137)
   buf.writeBigUInt64LE(0x1111_1111n, 145)
   return buf
@@ -97,9 +88,6 @@ describe('predictNextExecuteNonce', () => {
   })
 
   it('throws when the account exists but is too short', async () => {
-    // One byte short of a one-authority wallet. Contract is "missing ⇒ 0n,
-    // malformed ⇒ throw"; this asserts the second branch doesn't silently
-    // degrade into the first.
     const connection = makeConnection(async () => ({
       data: makeAccountBody(0n).subarray(0, walletAccountSize(1) - 1),
       owner: PROGRAM,

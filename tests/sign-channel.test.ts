@@ -88,7 +88,6 @@ describe('SignChannelClient.putPayload', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://api.soulpass.ai/api/mailbox/sign-channels/request')
     expect(init.method).toBe('POST')
-    // The server rejects any undeclared key (400), so the body is exact.
     expect(JSON.parse(init.body as string)).toEqual({
       channelId: 'c'.repeat(22),
       transaction: 'AQID',
@@ -112,7 +111,6 @@ describe('SignChannelClient.putPayload', () => {
   })
   it('only accepts the wallet identity — a vault is a type error', () => {
     const client = new SignChannelClient('https://api.soulpass.ai/api')
-    // Type-level only: never awaited, so nothing is sent.
     const typeOnly = () =>
       client.putPayload('c'.repeat(22), {
         transaction: 'AQID',

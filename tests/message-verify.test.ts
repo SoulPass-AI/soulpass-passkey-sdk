@@ -26,7 +26,6 @@ const vault = (index: number) => deriveVaultPda(wallet, index).address
 
 type Slot = readonly [scheme: number, key: Uint8Array]
 
-/** A wallet account as the program writes it: root = first authority, no recovery pending. */
 function walletAccount(slots: readonly Slot[], threshold = 1) {
   const data = new Uint8Array(walletAccountSize(slots.length))
   data[0] = 0x57

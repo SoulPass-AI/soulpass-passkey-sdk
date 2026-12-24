@@ -5,7 +5,6 @@ import {
   describeMachineWalletError,
 } from '../../src/wire-format/errors'
 
-// Mirrors machine-wallet program/src/error.rs.
 describe('MachineWalletError', () => {
   const codes = Object.values(MachineWalletError) as number[]
 

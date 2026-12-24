@@ -1,9 +1,4 @@
 // @vitest-environment node
-//
-// The decoder's correctness bar is exact parity with web3.js `PublicKey` —
-// inner_hash feeds the WebAuthn challenge, so a one-byte disagreement is a
-// silent MessageMismatch at submit time. Random keypairs + the all-zero system
-// program cover both the numeric path and the leading-`1` (zero byte) path.
 import { describe, it, expect } from 'vitest'
 import { Keypair, PublicKey } from '@solana/web3.js'
 import { base58ToPubkeyBytes, isBase58Signature } from '../../src/wire-format/base58'
@@ -34,16 +29,13 @@ describe('base58ToPubkeyBytes', () => {
   it('rejects values that do not decode to exactly 32 bytes', () => {
     expect(() => base58ToPubkeyBytes('')).toThrow(RangeError)
     expect(() => base58ToPubkeyBytes('abc')).toThrow(RangeError)
-    // A valid encoding with an extra leading '1' claims 33 decoded bytes.
     expect(() =>
       base58ToPubkeyBytes(`1${Keypair.generate().publicKey.toBase58()}`),
     ).toThrow(RangeError)
-    // 45 chars exceeds the 44-char ceiling for 32-byte values.
     expect(() => base58ToPubkeyBytes('2'.repeat(45))).toThrow(RangeError)
   })
 })
 
-/** bytes → base58 text (kit names it from the string's side: a decoder). */
 const b58 = (bytes: Uint8Array) => getBase58Decoder().decode(bytes)
 
 describe('isBase58Signature', () => {

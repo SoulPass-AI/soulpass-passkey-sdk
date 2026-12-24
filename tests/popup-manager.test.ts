@@ -55,7 +55,6 @@ describe('PopupManager', () => {
     fromPopup(popup, { type: 'READY' })
     expect(handler).toHaveBeenCalledWith({ type: 'READY' })
 
-    // 审计 2026-12-02: right origin, wrong window; and a non-object payload.
     handler.mockClear()
     fromPopup({}, { type: 'READY' })
     fromPopup(popup, 'READY')

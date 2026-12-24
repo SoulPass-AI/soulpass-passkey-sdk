@@ -1,10 +1,4 @@
 // @vitest-environment node
-//
-// Forced to node because jsdom's globalThis doesn't expose the BigInt math
-// `PublicKey.findProgramAddressSync` uses on this codepath (see
-// ephemeral-signers.test.ts header). The same concern doesn't strictly apply
-// to computeInnerHash, but staying on node keeps the suite uniformly fast
-// and removes any latent jsdom typed-array confusion.
 import { describe, it, expect } from 'vitest'
 import { Keypair, PublicKey } from '@solana/web3.js'
 import { keccak_256 } from '@noble/hashes/sha3'
@@ -45,9 +39,6 @@ describe('computeInnerHash', () => {
       data: new Uint8Array([0xaa, 0xbb, 0xcc]),
     }
 
-    // Hand-rolled mirror of the spec to catch any future refactor that
-    // changes the field order. Two-keccak nesting is intentional — the chain
-    // hashes each ix individually then hashes the concatenation.
     const ixDigest = keccak_256(
       concat([
         programId.toBytes(),
@@ -129,8 +120,6 @@ describe('computeInnerHash', () => {
   })
 
   it('flag values pinned to spec (1 = writable, 2 = ephemeral)', () => {
-    // Drift here moves the WebAuthn challenge and silently breaks every live
-    // signature. Pin as data so a typo fails CI before users do.
     expect(FLAG_WRITABLE).toBe(0x01)
     expect(FLAG_EPHEMERAL_SIGNER).toBe(0x02)
   })
