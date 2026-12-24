@@ -9,8 +9,7 @@ export function decimalToAtomic(value: string, decimals: number): string | null 
   return BigInt(whole + fraction.padEnd(decimals, '0')).toString()
 }
 
-/** EVM hex addresses compare case-insensitively (EIP-55 is only a checksum);
- * everything else (Solana base58) is case-sensitive. */
+/** EVM addresses compare case-insensitively (EIP-55 is only a checksum); Solana base58 does not. */
 const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
 export function sameAddress(a: string, b: string): boolean {

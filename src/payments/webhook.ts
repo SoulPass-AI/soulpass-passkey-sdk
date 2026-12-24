@@ -1,41 +1,19 @@
 /**
- * Server-side verification for direct-mode payment webhooks.
- *
- * Two independent questions, and a merchant must answer both before fulfilling:
- *
- * 1. **Did SoulPass send this?** — {@link verifyPaymentWebhook} checks the
- *    platform Ed25519 signature over `"{t}.{rawBody}"` and the timestamp window.
- * 2. **Is it a payment for MY order, to ME?** — {@link assertPaymentWebhookMatchesOrder}.
- *
- * The second is not implied by the first. Direct-mode create takes no
- * credential, and its webhook-domain check keys off the request `Origin`, which
- * any non-browser client can forge. A signed `payment_intent.succeeded` event
- * therefore proves only that *some* payment settled on-chain exactly as the
- * event describes — possibly one an attacker created with your webhook URL,
- * your order id as `reference`, their own address as recipient, and a price of
- * one cent. Only the merchant knows the order, so only the merchant can reject
- * that: recipient, chain and asset, amount and reference must all match the
- * order your server holds. `currency` is only a label — the same code names a
- * worthless token on a test network — so the asset is matched by chain and
- * contract address, never by name alone.
- *
- * Runs on any runtime with WebCrypto Ed25519 (Node ≥ 20, Deno, Bun, Workers).
+ * Server-side webhook verification. Call both {@link verifyPaymentWebhook} and {@link
+ * assertPaymentWebhookMatchesOrder}: a valid signature only proves some payment settled, and anyone can create one
+ * that carries your webhook URL and order id.
  */
 
 import { concatBytes, hexToBytes as nobleHexToBytes } from '@noble/hashes/utils'
 import { decimalToAtomic, sameAddress } from './amount'
 
-/** One published key from `GET /v1/payment-webhook-keys` (`data.keys[]`). */
 export interface PaymentWebhookKey {
-  /** Matches the `SoulPass-Key-Id` delivery header. */
   keyId: string
-  /** Currently always `ed25519`. */
   algorithm?: string
   /** Hex-encoded raw 32-byte Ed25519 public key. */
   publicKey: string
 }
 
-/** Wire shape of the event body (snake_case, exactly as delivered). */
 export interface PaymentWebhookEvent {
   id: string
   object: 'event'
@@ -49,11 +27,9 @@ export interface PaymentWebhookPaymentIntent {
   id: string
   object: 'payment_intent'
   status: string
-  /** The `reference` passed to `pay()`. When none was passed the server stores
-   * its idempotency key here, which the merchant cannot match — so always pass
-   * `reference` when you rely on the webhook. */
+  /** The `reference` passed to `pay()`; without one the server stores its idempotency key, which you cannot match. */
   merchant_order_id: string | null
-  /** Price in smallest units: `value` is an integer string scaled by `decimals`. */
+  /** `value` is an integer string in smallest units, scaled by `decimals`. */
   amount: { value: string; decimals: number; currency: string }
   metadata: Record<string, unknown>
   transaction: {
@@ -89,7 +65,7 @@ export type PaymentWebhookFailureReason =
   | 'recipient_mismatch'
   | 'asset_mismatch'
 
-/** Thrown by the verifiers. Respond non-2xx and do NOT fulfil. */
+/** Thrown by the verifiers. Respond non-2xx and do not fulfil. */
 export class PaymentWebhookError extends Error {
   readonly reason: PaymentWebhookFailureReason
 
@@ -107,13 +83,10 @@ type HeaderSource =
 export interface VerifyPaymentWebhookInput {
   /** The request body exactly as received — never a re-serialized JSON object. */
   rawBody: string | Uint8Array
-  /** A Fetch `Headers`, or a Node-style header record. */
   headers: HeaderSource
-  /** From `GET /v1/payment-webhook-keys`; cache it and refetch on an unknown key id. */
   keys: readonly PaymentWebhookKey[]
   /** Accepted clock skew / replay window. Default 300 seconds. */
   toleranceSeconds?: number
-  /** Injected clock, seconds since the epoch. Defaults to now. */
   nowSeconds?: number
 }
 
@@ -121,9 +94,8 @@ const SIGNATURE_HEADER = 'soulpass-signature'
 const KEY_ID_HEADER = 'soulpass-key-id'
 
 /**
- * Authenticate a delivery and return its parsed event. Throws
- * {@link PaymentWebhookError} on any failure. This alone is NOT permission to
- * fulfil — follow it with {@link assertPaymentWebhookMatchesOrder}.
+ * Throws {@link PaymentWebhookError} on failure. Not by itself permission to fulfil: follow with {@link
+ * assertPaymentWebhookMatchesOrder}.
  */
 export async function verifyPaymentWebhook(
   input: VerifyPaymentWebhookInput,
@@ -170,35 +142,26 @@ export async function verifyPaymentWebhook(
   return event
 }
 
-/** The order your server holds — the only source of truth for what to accept. */
 export interface ExpectedPaymentOrder {
-  /** The `reference` you passed to `pay()` for this order. */
   reference: string
   /** Human decimal price you charged, e.g. `"10.50"` — same string you passed to `pay()`. */
   amount: string
   /** Asset code you charged in. Default `USDC` (the `pay()` default). */
   currency?: string
-  /** Every address you accept funds on (Solana base58 and/or EVM 0x). */
   recipients: readonly string[]
   /**
-   * Every `(chain, asset contract)` you accept as payment for this order,
-   * written as the event carries them in `transaction.chain_id` and
-   * `transaction.asset_address`. Required: an event that settled on any other
-   * pair is refused, and an empty list accepts nothing.
+   * Every `(chain, asset contract)` you accept, as the event's `transaction.chain_id` / `asset_address`. An empty
+   * list accepts nothing.
    */
   assets: readonly { chainId: string; assetAddress: string }[]
 }
 
-/**
- * Throw unless a verified event is a *succeeded* payment of exactly this order
- * to one of your own addresses. Fulfil only when this returns.
- */
+/** Throws unless the event is a succeeded payment of exactly this order to one of your addresses. */
 export function assertPaymentWebhookMatchesOrder(
   event: PaymentWebhookEvent,
   expected: ExpectedPaymentOrder,
 ): void {
-  // Public gate: callers may hand in an event they parsed themselves, so fail
-  // closed with our own error rather than a TypeError halfway through.
+  // Callers may pass an event they parsed themselves.
   if (!isEventShape(event)) {
     throw new PaymentWebhookError('malformed_body', 'Webhook body is not a payment_intent event.')
   }
@@ -214,7 +177,7 @@ export function assertPaymentWebhookMatchesOrder(
     throw new PaymentWebhookError('currency_mismatch', 'Event currency does not match this order.')
   }
   const expectedAtomic = decimalToAtomic(expected.amount, intent.amount.decimals)
-  // pay() never creates a zero-amount order, so "0" can only be a misconfigured expectation.
+  // pay() never creates a zero-amount order, so "0" is a misconfigured expectation.
   if (expectedAtomic === null || expectedAtomic === '0' || intent.amount.value !== expectedAtomic) {
     throw new PaymentWebhookError('amount_mismatch', 'Event amount does not match this order.')
   }
@@ -222,8 +185,7 @@ export function assertPaymentWebhookMatchesOrder(
   if (typeof recipient !== 'string' || !expected.recipients.some((own) => sameAddress(own, recipient))) {
     throw new PaymentWebhookError('recipient_mismatch', 'Funds did not go to an address you own.')
   }
-  // Not optional: without it, the same amount of a same-named token on any
-  // chain the platform serves — a test network included — passes every check above.
+  // Without this, a same-named token on any chain, test networks included, would pass.
   const { chain_id: chainId, asset_address: asset } = intent.transaction
   const accepted = Array.isArray(expected.assets) ? expected.assets : []
   const allowed =

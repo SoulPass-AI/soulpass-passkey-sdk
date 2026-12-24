@@ -1,11 +1,6 @@
 /**
- * machine-wallet on-chain error codes — `ProgramError::Custom(code)` values
- * from `machine-wallet/program/src/error.rs`, names copied verbatim and
- * listed in ascending code order.
- *
- * Codes 37–39 were never assigned. Retired codes ({@link RETIRED_ERROR_CODES})
- * belonged to variants the program removed and are never reused, so a
- * retired code on the wire means the transaction ran against an old build.
+ * machine-wallet `ProgramError::Custom` codes. Retired codes are never reused; one on the wire means the transaction
+ * ran against an old build.
  */
 
 export const MachineWalletError = {
@@ -59,9 +54,8 @@ export const MachineWalletError = {
   InvalidCashCap: 67,
   SessionCreatorDidNotSign: 68,
   /**
-   * A metered call (SessionExecute, ExecuteBounded) handed out authority over a
-   * vault token account, or funded one that already has a foreign delegate or
-   * close authority.
+   * A metered call handed out authority over a vault token account, or funded one with a foreign delegate or close
+   * authority.
    */
   VaultAuthorityChangeDenied: 69,
   SessionEpochStale: 70,
@@ -69,27 +63,17 @@ export const MachineWalletError = {
   RecoveryDelayNotElapsed: 72,
   InvalidRecoveryTarget: 73,
   /**
-   * A metered call (SessionExecute, ExecuteBounded) touched an account through
-   * which the vault holds unmetered authority (a mint, token multisig or
-   * durable nonce naming the vault), or sent an ATA `RecoverNested`.
+   * A metered call touched an account through which the vault holds unmetered authority, or sent ATA `RecoverNested`.
    */
   VaultAuthorityDenied: 74,
   SessionSolBudgetMissing: 75,
-  /**
-   * A session-key transaction names a different creation of this session PDA.
-   * The grant changed: never refresh the generation and re-sign the old intent.
-   */
+  /** The session grant changed: never refresh the generation and re-sign the old intent. */
   SessionGenerationMismatch: 76,
-  /**
-   * ProposeRecovery while a proposal is pending. Show the pending recovery;
-   * never retry — only the root's CancelRecovery (or ExecuteRecovery) clears it.
-   */
+  /** Show the pending recovery, never retry: only CancelRecovery or ExecuteRecovery clears it. */
   RecoveryAlreadyPending: 77,
   /**
-   * ExecuteBounded left a mint's vault balance below its signed bound, or
-   * lowered one that carries no bound. The whole transaction rolled back, the
-   * nonce included. A swap that filled below its minimum: never loosen the
-   * bound and retry on the user's behalf.
+   * A balance bound was violated and the transaction rolled back. Never loosen the bound and retry on the user's
+   * behalf.
    */
   BalanceBoundViolated: 78,
 } as const;
@@ -97,7 +81,6 @@ export const MachineWalletError = {
 export type MachineWalletErrorName = keyof typeof MachineWalletError;
 export type MachineWalletErrorCode = (typeof MachineWalletError)[MachineWalletErrorName];
 
-/** Codes whose variants the program removed; `error.rs` forbids reusing them. */
 export const RETIRED_ERROR_CODES: readonly number[] = Object.freeze([1, 13, 26, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 54, 61, 66]);
 
 const NAME_BY_CODE: ReadonlyMap<number, MachineWalletErrorName> = new Map(
@@ -106,10 +89,6 @@ const NAME_BY_CODE: ReadonlyMap<number, MachineWalletErrorName> = new Map(
   ),
 );
 
-/**
- * Variant name for a machine-wallet custom error code; `retired(<code>)` for
- * a retired code and `unknown(<code>)` for anything else.
- */
 export function describeMachineWalletError(code: number): string {
   const name = NAME_BY_CODE.get(code);
   if (name !== undefined) return name;

@@ -13,7 +13,6 @@ export function paymentReferenceFor(attemptId: string): string {
   return `${REFERENCE_PREFIX}${attemptId}`
 }
 
-/** Wire bytes of a reference: EVM marker calldata and Solana Memo data alike. */
 export function paymentMemoData(reference: string): Uint8Array {
   if (!reference.startsWith(REFERENCE_PREFIX) || !isPaymentAttemptId(reference.slice(REFERENCE_PREFIX.length))) {
     throw new Error('Invalid payment reference')

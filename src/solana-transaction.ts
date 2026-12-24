@@ -1,7 +1,4 @@
-/**
- * The first-party Solana wire formats, both with inline accounts: v1, and v2 (SIMD-0759), the same message under
- * version byte 0x82, which an ML-DSA-44 key may sign.
- */
+/** The first-party Solana wire formats: v1, and v2 (SIMD-0759), the same message under version byte 0x82. */
 import {
   address, blockhash, compileTransactionMessage, decompileTransactionMessage,
   getCompiledTransactionMessageDecoder, getCompiledTransactionMessageEncoder,
@@ -28,17 +25,12 @@ export class SolanaTransactionCapacityError extends Error {
 }
 
 export const SOLANA_TRANSACTION_MAX_BYTES = 4096
-/** A v2 transaction's limit, on a cluster where SIMD-0742 is active. */
+/** Needs a cluster where SIMD-0742 is active. */
 export const SOLANA_V2_TRANSACTION_MAX_BYTES = 8192
-/** Legacy and v0 packet limit; only external-wallet compiles use it. */
 export const SOLANA_LEGACY_TRANSACTION_MAX_BYTES = 1232
 export const SOLANA_MAX_COMPUTE_UNITS = 1_400_000
 export const SOLANA_MAX_LOADED_ACCOUNT_BYTES = 64 * 1024 * 1024
-/**
- * Ceiling on the TOTAL priority fee of any first-party v1 transaction
- * (0.0014 SOL). One value shared by both SDKs and the sponsor (matrix-contract),
- * which rejects anything above it.
- */
+/** Cap on the total priority fee of a first-party v1 transaction; the sponsor rejects anything above it. */
 export const MAX_PRIORITY_FEE_LAMPORTS = 1_400_000n
 const MIN_HEAP_BYTES = 32 * 1024
 const MAX_HEAP_BYTES = 256 * 1024
@@ -51,7 +43,6 @@ export type SolanaTransactionResources = Readonly<{
   heapSize?: number
 }>
 
-/** Probe with these limits; use measured resources for the final transaction. */
 export const SOLANA_SIMULATION_RESOURCES: SolanaTransactionResources = Object.freeze({
   computeUnitLimit: SOLANA_MAX_COMPUTE_UNITS,
   loadedAccountsDataSizeLimit: SOLANA_MAX_LOADED_ACCOUNT_BYTES,
@@ -77,11 +68,8 @@ export function validateSolanaResources(config: V1TransactionConfig): asserts co
 }
 
 /**
- * The V1 total priority fee for a route's price signal (market
- * `computeUnitPriceMicroLamports`, µL/CU as a decimal string) and the measured
- * CU limit: `ceil(price × cu / 1e6)`, clamped to
- * {@link MAX_PRIORITY_FEE_LAMPORTS} — a congested price buys the capped fee,
- * never a transaction the sponsor refuses.
+ * Total priority fee in lamports: `ceil(price × cu / 1e6)`, clamped to {@link MAX_PRIORITY_FEE_LAMPORTS}. `price` is
+ * in µL/CU.
  */
 export function priorityFeeLamportsFromPrice(computeUnitPriceMicroLamports: string | bigint, computeUnitLimit: number): bigint {
   const price = typeof computeUnitPriceMicroLamports === 'bigint'
@@ -93,23 +81,16 @@ export function priorityFeeLamportsFromPrice(computeUnitPriceMicroLamports: stri
   return total > MAX_PRIORITY_FEE_LAMPORTS ? MAX_PRIORITY_FEE_LAMPORTS : total
 }
 
-/** Ceiling on an estimated price, µL/CU. An explicit caller price is clamped only by the total cap. */
+/** Cap on an estimated price, µL/CU; an explicit caller price is bounded only by the total cap. */
 export const MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS = 1_000_000n
-/** A v1 transaction carries at most 64 accounts (Helius itself accepts up to 500 `accountKeys`). */
 const MAX_PRICE_ACCOUNT_KEYS = 64
 
-/**
- * One JSON-RPC call: resolves to the response's `result`, rejects on a
- * transport failure or a JSON-RPC `error`. soulpass-ai passes its backend
- * gateway (`(method, params) => backendRpc(slug, method, params)`).
- */
+/** Resolves to the response's `result`; rejects on transport failure or a JSON-RPC `error`. */
 export type SolanaJsonRpcCall = (method: string, params: readonly unknown[]) => Promise<unknown>
-/** Where a Solana RPC call goes: a URL, a web3.js `Connection`, or a JSON-RPC caller. */
 export type SolanaRpcSource = string | Connection | SolanaJsonRpcCall
 
 let rpcRequestId = 0
 
-/** Normalise any {@link SolanaRpcSource} into a {@link SolanaJsonRpcCall}. */
 export function toSolanaJsonRpcCall(rpc: SolanaRpcSource): SolanaJsonRpcCall {
   if (typeof rpc === 'function') return rpc
   if (typeof rpc === 'string') {
@@ -136,7 +117,6 @@ function jsonRpcResult(method: string, envelope: unknown): unknown {
   return body.result
 }
 
-/** Anything whose write-locked accounts can be read: a v1 transaction / message, a web3 transaction, or a draft. */
 export type WritableKeysSource =
   | SolanaTransaction
   | SolanaMessage
@@ -145,8 +125,7 @@ export type WritableKeysSource =
   | Readonly<{ payerKey: PublicKey; instructions: readonly TransactionInstruction[] }>
 
 /**
- * The accounts a transaction write-locks, fee payer first — what priority is
- * priced on. A v0 message's looked-up writable accounts are included only when
+ * The write-locked accounts, fee payer first. A v0 message's looked-up ones are included only when
  * `addressLookupTableAccounts` is supplied.
  */
 export function writableAccountKeys(
@@ -169,7 +148,6 @@ export function writableAccountKeys(
   return [...keys]
 }
 
-/** p75 of the non-zero samples (nearest-rank), 0 when every sample is zero. */
 function recentFeesP75(samples: unknown): bigint {
   if (!Array.isArray(samples)) throw new Error('getRecentPrioritizationFees returned no samples')
   const fees = samples
@@ -180,16 +158,8 @@ function recentFeesP75(samples: unknown): bigint {
 }
 
 /**
- * The compute-unit price (µL/CU) for a transaction's write-locked accounts:
- *
- * 1. Helius `getPriorityFeeEstimate` in accountKeys mode, `priorityLevel: "High"`;
- * 2. where that is unavailable (a public node: method not found), p75 of the
- *    non-zero `getRecentPrioritizationFees` samples for the same keys;
- * 3. any further failure → `0n`, logged, never blocking the send.
- *
- * Clamped to {@link MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS}. Turn it into the
- * v1 total with {@link priorityFeeLamportsFromPrice}. A caller with its own
- * failure policy uses {@link fetchComputeUnitPriceMicroLamports}.
+ * Estimated price in µL/CU (Helius, else p75 of recent fees), clamped to {@link
+ * MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS}. Never rejects for an RPC failure: it logs and returns `0n`.
  */
 export async function estimateComputeUnitPriceMicroLamports(
   rpc: SolanaRpcSource,
@@ -204,10 +174,8 @@ export async function estimateComputeUnitPriceMicroLamports(
 }
 
 /**
- * Steps 1–2 of {@link estimateComputeUnitPriceMicroLamports}, but step 3
- * rejects instead of answering `0n` — so `0n` here always means the samples
- * were zero, never that the estimate was unavailable. For a payer that would
- * rather overpay a bounded fallback than send at 0 (the sponsor's own txs).
+ * Like {@link estimateComputeUnitPriceMicroLamports} but rejects when no estimate is available, so `0n` means the
+ * samples were zero.
  */
 export async function fetchComputeUnitPriceMicroLamports(
   rpc: SolanaRpcSource,
@@ -233,10 +201,8 @@ function warnZero(error: unknown): bigint {
 }
 
 /**
- * The v1 total priority fee for a measured CU limit: the explicit caller price
- * when given (market's route price, CLI `--cu-price`), otherwise the
- * estimate for the transaction's writable accounts. Capped at
- * {@link MAX_PRIORITY_FEE_LAMPORTS}.
+ * Total priority fee in lamports from the caller's price if given, else the estimate; capped at {@link
+ * MAX_PRIORITY_FEE_LAMPORTS}.
  */
 export async function resolvePriorityFeeLamports(args: {
   rpc: SolanaRpcSource
@@ -253,11 +219,8 @@ function isComputeBudget(ix: TransactionInstruction): boolean {
 }
 
 /**
- * Split a dApp's ComputeBudget instructions off its instruction list. CU limit,
- * CU price and loaded-account limits are discarded (our simulation sets them;
- * a dApp never sets what the sponsor or the user pays); a heap request is kept
- * because execution may need it. Malformed or repeated budget instructions are
- * rejected, as the runtime would.
+ * Removes ComputeBudget instructions: CU limit, price and account-data limit are discarded, a heap request is
+ * returned. Throws on malformed or repeated ones.
  */
 export function stripComputeBudget(instructions: readonly TransactionInstruction[]): { instructions: TransactionInstruction[]; heapSize?: number } {
   const kept: TransactionInstruction[] = []
@@ -279,7 +242,6 @@ export function stripComputeBudget(instructions: readonly TransactionInstruction
   return heapSize === undefined ? { instructions: kept } : { instructions: kept, heapSize }
 }
 
-/** Per version: a message's first byte, and the limit on the whole transaction. */
 const WIRE = {
   1: { byte: 0x81, maxBytes: SOLANA_TRANSACTION_MAX_BYTES },
   2: { byte: 0x82, maxBytes: SOLANA_V2_TRANSACTION_MAX_BYTES },
@@ -287,7 +249,6 @@ const WIRE = {
 
 type CompiledMessage = V1CompiledTransactionMessage & CompiledTransactionMessageWithLifetime
 
-/** Web3 instruction interoperability; all wire encoding is owned by official Kit. */
 export class SolanaMessage {
   readonly version: 1 | 2
   readonly staticAccountKeys: readonly PublicKey[]
@@ -357,22 +318,19 @@ export class SolanaMessage {
   }
 }
 
-/** SIMD-0759's number for a signer's scheme: the first byte of its entry in a v2 transaction. */
+/** SIMD-0759 scheme number: the first byte of a signer's entry in a v2 transaction. */
 const ED25519_ENTRY = 0
 
-/** An ML-DSA-44 key that signs a v2 transaction itself (SIMD-0759). `bump` is part of its signer address. */
 export type SolanaTypedSigner = Readonly<{ publicKey: Uint8Array; bump: number }>
 
-/** The address at which an ML-DSA-44 key signs with `bump`. Throws on a bump that lands on the Ed25519 curve, where it cannot sign. */
+/** Throws on a bump that lands on the Ed25519 curve. */
 export function solanaTypedSignerAddress({ publicKey, bump }: SolanaTypedSigner): PublicKey {
   return PublicKey.createProgramAddressSync([...typedSignerSeeds(publicKey), Uint8Array.of(bump)], SystemProgram.programId)
 }
 
 export class SolanaTransaction {
   readonly message: SolanaMessage
-  /** By signer position: 64 bytes for Ed25519, 2,420 for a typed signer. */
   readonly signatures: Uint8Array[]
-  /** By signer position: the ML-DSA-44 key that signs there, `null` where Ed25519 does. Only v2 has any. */
   readonly typedSigners: readonly (SolanaTypedSigner | null)[]
   constructor(message: SolanaMessage, signatures?: readonly Uint8Array[], typedSigners: readonly SolanaTypedSigner[] = []) {
     this.message = message
@@ -392,16 +350,12 @@ export class SolanaTransaction {
   private validateSignatures(): void {
     if (this.signatures.length !== this.message.header.numRequiredSignatures || this.signatures.some((sig, i) => sig.length !== this.signatureLength(i))) throw new Error('Invalid transaction signatures')
   }
-  /**
-   * A typed signer's ML-DSA-44 signature. Only its length is checked, as this SDK has no ML-DSA verifier: a wrong one
-   * is refused by the cluster (or a simulation with `sigVerify`).
-   */
+  /** Only the signature's length is checked (no ML-DSA verifier here); verify by simulating with `sigVerify`. */
   addTypedSignature({ publicKey, signature }: { publicKey: Uint8Array; signature: Uint8Array }): void {
     const index = this.typedSigners.findIndex(signer => signer !== null && bytesEqual(signer.publicKey, publicKey))
     if (index < 0 || signature.length !== ML_DSA_44_SIGNATURE_BYTES) throw new Error('Invalid typed signature')
     this.signatures[index] = signature.slice()
   }
-  /** An Ed25519 signer's signature. */
   addSignature(publicKey: PublicKey, signature: Uint8Array): void {
     const index = this.message.staticAccountKeys.findIndex(key => key.equals(publicKey))
     if (!this.message.isAccountSigner(index) || this.typedSigners[index] || signature.length !== 64) throw new Error('Invalid transaction signer')
@@ -413,8 +367,8 @@ export class SolanaTransaction {
     for (const signer of signers) this.addSignature(signer.publicKey, ed25519.sign(message, signer.secretKey.subarray(0, 32)))
   }
   /**
-   * What the cluster knows this transaction by: in v1 its first signature (base58, so only once the fee payer has
-   * signed); in v2 its message hash, BLAKE3(`solana-tx-message-v1` ‖ message), as 64 lowercase hex characters.
+   * v1: the first signature, base58 (needs the fee payer's). v2: BLAKE3(`solana-tx-message-v1` ‖ message), 64
+   * lowercase hex.
    */
   id(): string {
     return this.version === 1
@@ -469,15 +423,13 @@ type CompileArgs = {
   config: SolanaTransactionResources
 }
 
-/** Compile a first-party v1 transaction; the total priority fee is capped at {@link MAX_PRIORITY_FEE_LAMPORTS}. */
 export function compileV1Transaction(args: CompileArgs): SolanaTransaction {
   return compile(args, 1)
 }
 
 /**
- * Compile an unsigned first-party v2 transaction that `typedSigners` sign beside its Ed25519 signers. Each must be a
- * signer of some instruction, at {@link solanaTypedSignerAddress}; an ML-DSA-44 key signs `message.serialize()`
- * with its signer address (32 bytes) as the context, and {@link SolanaTransaction.addTypedSignature} takes the result.
+ * Each typed signer must be a signer of some instruction, at {@link solanaTypedSignerAddress}, and signs
+ * `message.serialize()` with its 32-byte signer address as ML-DSA context.
  */
 export function compileV2Transaction(args: CompileArgs & { typedSigners: readonly SolanaTypedSigner[] }): SolanaTransaction {
   return compile(args, 2, args.typedSigners)
@@ -500,12 +452,7 @@ function compile(args: CompileArgs, version: 1 | 2, typedSigners?: readonly Sola
   return new SolanaTransaction(new SolanaMessage(compiled, version), undefined, typedSigners)
 }
 
-/**
- * Measured resources +10%. `computeUnitHeadroom` adds fixed CU after the 10%,
- * before the 1.4M cap, for programs whose CU varies between the client's
- * simulation and the sponsor's by more than 10% (Jupiter Lend's exchange-price
- * accrual branch). A fixed total priority fee does not increase when headroom is added.
- */
+/** Measured resources +10%; `computeUnitHeadroom` adds fixed CU after that, before the 1.4M cap. */
 export function resourcesFromSimulation(result: {
   err: unknown
   unitsConsumed?: number
@@ -528,19 +475,15 @@ export function resourcesFromSimulation(result: {
 type OptimizeOptions = { computeUnitPriceMicroLamports?: string | bigint; priorityFeeRpc?: SolanaRpcSource; computeUnitHeadroom?: number }
 
 /**
- * Call after authority proofs are filled, before any outer Ed25519 signature.
- * The total priority fee is derived from the measured CU limit
- * ({@link priorityFeeLamportsFromPrice}) at `computeUnitPriceMicroLamports`
- * when the caller sets one, otherwise at the estimate for the transaction's
- * writable accounts ({@link estimateComputeUnitPriceMicroLamports}, asked of
- * `priorityFeeRpc`, default `rpc`). `computeUnitHeadroom`: see {@link resourcesFromSimulation}.
+ * Call after authority proofs are filled and before any outer Ed25519 signature: it changes the message. Prices at
+ * `computeUnitPriceMicroLamports`, else an estimate from `priorityFeeRpc` (default `rpc`).
  */
 export async function optimizeV1Transaction(rpc: SolanaRpcSource, transaction: SolanaTransaction, options: OptimizeOptions = {}): Promise<SolanaTransaction> {
   if (transaction.version !== 1) throw new Error('Expected a v1 transaction')
   return optimize(rpc, transaction, options)
 }
 
-/** {@link optimizeV1Transaction} for a v2 transaction, before its typed signers sign: they sign the resources too. */
+/** v2 form; call before the typed signers sign, since they sign the resources too. */
 export async function optimizeV2Transaction(rpc: SolanaRpcSource, transaction: SolanaTransaction, options: OptimizeOptions = {}): Promise<SolanaTransaction> {
   if (transaction.version !== 2) throw new Error('Expected a v2 transaction')
   return optimize(rpc, transaction, options)
@@ -552,7 +495,6 @@ async function optimize(rpc: SolanaRpcSource, transaction: SolanaTransaction, op
   const typedSigners = transaction.typedSigners.filter(signer => signer !== null)
   const draft = { payerKey: message.staticAccountKeys[0], recentBlockhash: message.recentBlockhash, instructions: message.instructions() }
   const probe = compile({ ...draft, config: { ...SOLANA_SIMULATION_RESOURCES, priorityFeeLamports: message.config.priorityFeeLamports, heapSize: message.config.heapSize } }, version, typedSigners)
-  // The price depends only on the writable accounts, so it is asked for alongside the simulation.
   const [result, price] = await Promise.all([
     simulateProbe(rpc, probe),
     options.computeUnitPriceMicroLamports ?? estimateComputeUnitPriceMicroLamports(options.priorityFeeRpc ?? rpc, writableAccountKeys(transaction)),
@@ -572,21 +514,15 @@ async function simulateProbe(rpc: SolanaRpcSource, probe: SolanaTransaction): Pr
   }
 }
 
-/** web3.js 1.x's versioned RPC overload only serializes the supplied transaction. */
 export function simulateV1Transaction(connection: Connection, transaction: SolanaTransaction, config: SimulateTransactionConfig): Promise<RpcResponseAndContext<SimulatedTransactionResponse>> {
   const simulate = connection.simulateTransaction as unknown as (tx: SolanaTransaction, options: SimulateTransactionConfig) => Promise<RpcResponseAndContext<SimulatedTransactionResponse>>
   return simulate.call(connection, transaction, config)
 }
 
-/** The transaction formats an external wallet can be handed, best first. */
 export type ExternalWalletTransactionVersion = 1 | 0 | 'legacy'
 
 /**
- * Pick the format for an external wallet from what it advertises
- * (Wallet Standard `solana:signTransaction.supportedTransactionVersions`, or
- * a wallet-adapter's `supportedTransactionVersions`): `1` when offered, else
- * `0`, else `'legacy'`. A wallet-adapter `null` means legacy-only. A wallet
- * offering none of the three is an explicit error.
+ * `1` if the wallet advertises it, else `0`, else `'legacy'`; `null` means legacy-only. Throws if none is offered.
  */
 export function selectExternalWalletTransactionVersion(
   supported: Iterable<string | number> | null | undefined,
@@ -599,11 +535,6 @@ export function selectExternalWalletTransactionVersion(
   throw new Error('External wallet supports no usable Solana transaction version')
 }
 
-/**
- * The ComputeBudget instructions equivalent to v1 resources, for a legacy or
- * v0 compile: CU limit, CU price `ceil(total × 1e6 / cu)` (omitted when the
- * total is zero), loaded-accounts limit, and the heap request when set.
- */
 export function computeBudgetInstructions(resources: SolanaTransactionResources): TransactionInstruction[] {
   validateSolanaResources(resources)
   const cu = resources.computeUnitLimit
@@ -625,21 +556,8 @@ export type ExternalWalletTransaction =
   | Readonly<{ version: 0 | 'legacy'; transaction: VersionedTransaction }>
 
 /**
- * The one place an external-wallet transaction is compiled (tens-gg and
- * soulpass-ai call this; no local copies). The format is negotiated from the
- * wallet's advertised versions **before** any signature — ephemeral keypairs
- * sign the returned, unsigned transaction.
- *
- * - `1`: a v1 transaction carrying `resources` in its config (4096 bytes).
- * - `0`: ComputeBudget instructions derived from `resources` appended after the
- *   caller's instructions (so fixed indices such as an Ed25519 precompile at 0
- *   stay valid; the runtime reads budgets from any position), the caller's
- *   address lookup tables applied when supplied (1232 bytes).
- * - `'legacy'`: the same suffix, inline accounts (1232 bytes).
- *
- * The draft must not carry its own ComputeBudget instructions. A draft that
- * does not fit the chosen format throws {@link SolanaTransactionCapacityError};
- * it is never split or downgraded.
+ * Compiles an unsigned transaction for an external wallet; sign ephemeral keypairs after. The draft must carry no
+ * ComputeBudget instructions; one that does not fit throws {@link SolanaTransactionCapacityError}.
  */
 export function compileExternalWalletTransaction(args: {
   supportedTransactionVersions: Iterable<string | number> | null | undefined
@@ -676,7 +594,6 @@ export function compileExternalWalletTransaction(args: {
   return { version, transaction }
 }
 
-/** What a dApp may hand the wallet: a web3 draft, legacy / v0 / v1 bytes or objects. */
 export type DappTransactionInput = Transaction | VersionedTransaction | SolanaTransaction | Uint8Array
 
 function hasSignature(signatures: readonly (Uint8Array | null)[]): boolean {
@@ -684,13 +601,8 @@ function hasSignature(signatures: readonly (Uint8Array | null)[]): boolean {
 }
 
 /**
- * Turn a dApp transaction (legacy, v0 or v1) into the unsigned v1 draft the
- * wallet wraps in its Execute. v0 lookup tables are resolved through
- * `connection` (a missing or deactivated table is an explicit error). The
- * dApp's ComputeBudget instructions and v1 CU / loaded-accounts / priority-fee
- * config are discarded — the wallet simulates and sets them — while a heap
- * request is kept. Signed input is refused: rebuilding it would drop the
- * signatures.
+ * Returns the unsigned v1 draft. The dApp's compute budget is discarded except a heap request. Throws on a missing
+ * lookup table or on signed input.
  */
 export async function normalizeDappTransaction(
   input: DappTransactionInput,

@@ -1,11 +1,5 @@
-// @soulpass/passkey-sdk — integration surface.
-//
-// This entry exports only what a dApp needs to connect, sign, and handle
-// failures. The MachineWallet protocol layer (wire formats, account-state
-// parsing, PDA derivation primitives) lives behind the './protocol' subpath;
-// the wallet-adapter integration behind './solana-adapter'. Keeping the main
-// entry small is deliberate: autocomplete here should read like a quickstart,
-// not like the protocol spec.
+// The dApp integration surface; protocol internals are behind './protocol' and the wallet adapter behind
+// './solana-adapter'.
 
 export { SoulPassWallet } from './wallet'
 export type {

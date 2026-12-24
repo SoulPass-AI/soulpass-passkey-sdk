@@ -1,25 +1,6 @@
 /**
- * Client-side quorum preflight for root-governed MachineWallet operations, so
- * nobody passes a biometric prompt for a transaction the program will reject.
- *
- * Mirrors `machine-wallet/program/src/processor/{set_threshold,recovery,
- * add_authority,remove_authority}.rs` with `threshold::Policy`. The program
- * stays the authority: the mandatory pre-sign simulation still runs; this only
- * moves the predictable refusals before the ceremony.
- *
- * | Operation                 | Needs |
- * |---------------------------|-------|
- * | SetThreshold(k)           | root + max(threshold, k) signers |
- * | SetRecoveryThreshold(k)   | root + max(threshold, k) signers (k = 0 follows the spending threshold) |
- * | AddAuthority              | root + threshold (new_threshold 0); the new key's PoP is separate |
- * | RemoveAuthority (other)   | root + threshold, and the post-removal threshold from surviving keys |
- * | RemoveAuthority (self)    | the leaving key + threshold, and min(threshold, n − 1) surviving keys |
- *
- * The removed key never counts toward the surviving quorum.
- *
- * Thrown `Error` messages start with the on-chain error name the program would
- * return (`RootRequired`, `InsufficientSignatures`, `InvalidThreshold`,
- * `AuthorityNotFound`, `CannotRemoveLastAuthority`).
+ * Client-side quorum preflight so nobody passes a biometric prompt for an operation the program will reject; the
+ * program stays the authority. Thrown `Error` messages start with the on-chain error name.
  */
 
 import type { MachineWalletErrorName } from './wire-format/errors'
@@ -32,12 +13,9 @@ export type GovernanceQuorumOperation =
   | { kind: 'removeAuthority'; target: WalletAuthoritySlot; newThreshold: number }
   | { kind: 'removeSelf'; target: WalletAuthoritySlot }
 
-/** What an operation needs: the root's signature and how many distinct authorities. */
 export interface GovernanceQuorum {
   rootRequired: boolean
-  /** Distinct live authorities that must sign (the root counts). */
   signers: number
-  /** For removals: signers other than the removed key. */
   survivingSigners?: number
 }
 
@@ -47,7 +25,7 @@ function fail(name: MachineWalletErrorName, detail: string): never {
   throw new Error(`${name}: ${detail}`)
 }
 
-/** The quorum `op` needs against `state`; throws for parameters the program rejects outright. */
+/** Throws for parameters the program rejects outright. */
 export function governanceQuorum(state: QuorumState, op: GovernanceQuorumOperation): GovernanceQuorum {
   const { threshold, authorityCount: n } = state
   switch (op.kind) {
@@ -72,11 +50,7 @@ export function governanceQuorum(state: QuorumState, op: GovernanceQuorumOperati
   }
 }
 
-/**
- * Throw unless `signers` (the authorities that will sign this operation's
- * message) satisfy {@link governanceQuorum}. Unknown keys and repeats count
- * once or not at all, as on chain.
- */
+/** Throws unless `signers` satisfy {@link governanceQuorum}; unknown keys and repeats do not add up. */
 export function assertGovernanceQuorum(
   state: QuorumState,
   op: GovernanceQuorumOperation,

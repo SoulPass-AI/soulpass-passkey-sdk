@@ -36,34 +36,24 @@ type ConnectResult = PopupConnectSuccessMessage['payload']
 type EventType = 'connect' | 'disconnect' | 'accountChanged'
 type EventHandler = (...args: any[]) => void
 
-/** One unresolved request/response leg on an open popup session. */
 type PendingReply<T> = {
   resolve: (value: T) => void
   reject: (error: Error) => void
 }
 
 /**
- * Overall deadline for a dual-channel sign. The popup flow has no deadline
- * (the window's presence IS the liveness signal), but once the popup may have
- * been taken over by the iOS app via universal link there is no window to
- * watch — the relay poll needs a hard stop. Matches the relay channel TTL
- * (300s) so the SDK never keeps polling a channel the backend already
- * expired.
+ * The popup flow has no deadline, but once the iOS app may have taken it over there is no window to watch. Matches
+ * the relay channel TTL (300s).
  */
 const SIGN_CHANNEL_TIMEOUT_MS = 300_000
 
 /**
- * How long a flow keeps waiting after the deadline found the app had already
- * committed (locked the mailbox for broadcast): the relay keeps a committed
- * mailbox's result slot for another 300s. Past it the outcome is unknown and
- * the flow says so instead of calling it a timeout.
+ * A committed (broadcast-locked) mailbox keeps its result slot for another 300s; past that the outcome is unknown,
+ * not a timeout.
  */
 const SIGN_CHANNEL_COMMITTED_GRACE_MS = 300_000
 
-/** Lift a popup ERROR payload into the typed contract. A code outside the
- * inventory (a newer popup build) becomes UNKNOWN rather than leaking an
- * untyped string that `isSoulPassError` would no longer recognise; the
- * original code stays readable in the message. */
+/** A code this build does not know becomes UNKNOWN, with the original kept in the message. */
 function popupError(payload: PopupErrorMessage['payload']): SoulPassError {
   const code = isSoulPassErrorCode(payload.code) ? payload.code : 'UNKNOWN'
   const detail = code === payload.code ? payload.message : `${String(payload.code)}: ${payload.message}`
@@ -73,15 +63,10 @@ function popupError(payload: PopupErrorMessage['payload']): SoulPassError {
 export class SoulPassWallet {
   private config: Required<Pick<SoulPassWalletConfig, 'network'>> & SoulPassWalletConfig
   private popup: PopupManager
-  /** Built once from the resolved wallet URL so the popup origin and the
-   * derived API base can't drift between signs. */
   private signChannel: SignChannelClient
   private events = new Map<EventType, Set<EventHandler>>()
 
   private _connected = false
-  // SSoT for the vault PDA — `publicKey` and `walletAddress` are both
-  // derived getters. Two storage slots would let future edits drift one
-  // without the other.
   private _walletAddress: VaultPda | null = null
   private _accountAddress: StatePda | null = null
 
@@ -96,15 +81,8 @@ export class SoulPassWallet {
   }
 
   get connected(): boolean { return this._connected }
-  /** Vault PDA — wallet-adapter idiomatic alias of {@link walletAddress}. */
   get publicKey(): VaultPda | null { return this._walletAddress }
-  /** Vault PDA — explicit name; same value {@link publicKey} returns. */
   get walletAddress(): VaultPda | null { return this._walletAddress }
-  /**
-   * MachineWallet **state** PDA — the program-owned account that stores
-   * nonce/authorities/threshold. Required as the seed for ephemeral signer
-   * derivation; **never the same as `walletAddress`** (vault PDA).
-   */
   get accountAddress(): StatePda | null { return this._accountAddress }
 
   async connect(): Promise<ConnectResult> {
@@ -123,14 +101,11 @@ export class SoulPassWallet {
       })
 
       session.open('/wallet/connect')
-      // Closing the popup via the OS ✕ emits no postMessage, so without the
-      // watchdog the promise never settles and the dApp's "Connecting…"
-      // state spins forever.
+      // Closing the popup with the OS ✕ emits no postMessage; without the watchdog the promise never settles.
       session.watchClose(() => {
         session.dispose()
         reject(new SoulPassError('POPUP_CLOSED', 'user closed the wallet window'))
       })
-      // Held by the session until the popup says READY.
       session.send({
         type: 'CONNECT',
         id,
@@ -140,22 +115,12 @@ export class SoulPassWallet {
   }
 
   /**
-   * Synchronously open the sign popup inside the click-handler tick — the
-   * only window during which `window.open()` produces a real popup window
-   * rather than a downgraded new tab (transient user activation). Returns a
-   * single-shot session; the dApp posts the serialized tx through
-   * `.send()` once its async build resolves.
-   *
-   * MUST be called from a click / pointer event handler. Calling from a
-   * useEffect or after an `await` loses the user-activation flag.
+   * Opens the sign popup; `send()` the serialized transaction once it is built. Must be called synchronously from a
+   * click or pointer handler, or the browser opens a tab instead of a popup.
    */
   beginSignTransaction(): SignTransactionSession {
     this.assertConnected()
-    // The channel id rides in the sign URL so that when iOS takes the URL
-    // over via universal link, the app knows which relay mailbox to claim.
-    // Web popups ignore the param. Batch/message flows deliberately carry no
-    // channel — the AASA component match (`?channel=?*`) leaves them in the
-    // browser.
+    // iOS may take the sign URL over via universal link; the channel id tells the app which relay mailbox to claim.
     const channelId = generateChannelId()
     return this.beginSign<{ signature: string }, SignTransactionOptions, SDKSignTransactionMessage>(
       `/wallet/sign?${SIGN_CHANNEL_PARAM}=${channelId}`,
@@ -169,10 +134,7 @@ export class SoulPassWallet {
     )
   }
 
-  /**
-   * Two-phase counterpart of `signMessage` — see `beginSignTransaction` for
-   * timing semantics.
-   */
+  /** Two-phase `signMessage`; same user-gesture requirement as `beginSignTransaction`. */
   beginSignMessage(): SignMessageSession {
     this.assertConnected()
     return this.beginSign<Uint8Array>(
@@ -189,21 +151,15 @@ export class SoulPassWallet {
     )
   }
 
-  /**
-   * Reserve SoulPass's complete checkout surface in the user's click tick.
-   * Balance discovery and signing both stay inside the same `/wallet/pay`
-   * popup, so a merchant never needs the wallet JWT, RPC keys, or chain SDKs.
-   */
+  /** Opens the `/wallet/pay` checkout popup. Must be called synchronously from a click or pointer handler. */
   beginPaymentAuthorization(): PaymentAuthorizationSession {
     const id = this.popup.generateId()
     const session = new PopupSession(this.popup)
-    // Both legs are phases of one checkout, so they share a correlation id.
     let phase: 'idle' | 'discovering' | 'discovered' | 'executing' = 'idle'
     let discovery: PendingReply<readonly PaymentAccount[]> | null = null
     let execution: PendingReply<{ transactionId: string }> | null = null
-    // A wallet ERROR can land between legs (e.g. the user rejects while the
-    // SDK is mid-prepare), when neither promise is pending. Kept so the next
-    // leg rejects with the wallet's own code instead of a generic CANCELLED.
+    // A wallet ERROR can arrive between legs, with no promise pending; kept so the next leg rejects with the wallet's
+    // code.
     let terminalError: Error | null = null
     const rejectPending = (error: Error) => {
       discovery?.reject(error)
@@ -225,10 +181,7 @@ export class SoulPassWallet {
         const error = popupError(msg.payload)
         terminalError = error
         rejectPending(error)
-        // The wallet keeps its fatal-error screen open so the user can read
-        // the explanation; the SDK detaches its channel but must not close a
-        // window whose content the wallet still owns. Success and dApp-side
-        // cancel still close it.
+        // The wallet's fatal-error screen stays open for the user to read, so detach without closing the window.
         session.dispose({ keepWindowOpen: true })
       }
     })
@@ -250,7 +203,6 @@ export class SoulPassWallet {
       }
       return new Promise<T>((resolve, reject) => {
         bind({ resolve, reject })
-        // Throws (→ reject) when the window is already gone.
         session.send(message)
       })
     }
@@ -263,9 +215,8 @@ export class SoulPassWallet {
           )
         }
         phase = 'discovering'
-        // The relayed intent is only a first-paint hint. The popup fetches
-        // canonical state with the display token and renders that, so a page
-        // doctoring `intent` changes nothing the user actually reviews.
+        // The relayed intent is only a first-paint hint: the popup renders canonical state fetched with the display
+        // token.
         return leg<readonly PaymentAccount[]>(
           { type: 'PAYMENT_DISCOVER', id, payload: { intent, displayToken } },
           (pending) => {
@@ -308,24 +259,14 @@ export class SoulPassWallet {
   }
 
   /**
-   * Open the sign popup ONCE and keep it open across N consecutive signs.
-   *
-   * MUST be called synchronously inside a click / pointer event handler —
-   * same timing constraint as `beginSignTransaction`. Each subsequent
-   * `session.send()` posts a new SIGN_TRANSACTION to the already-open popup
-   * (which resets to its waiting state after each approval), avoiding the
-   * re-open activation requirement that turns looped single-shot calls into
-   * new browser tabs.
-   *
-   * Call `session.cancel()` when the batch is done (success or error) to
-   * close the popup. It is idempotent.
+   * Opens one popup for N consecutive signs; call `send()` serially, then `cancel()` (idempotent). Must be called
+   * synchronously from a click or pointer handler.
    */
   beginBatchSignTransaction(): BatchSignTransactionSession {
     this.assertConnected()
 
     const session = new PopupSession(this.popup)
     let currentPending: PendingReply<{ signature: string }> | null = null
-    // Independent requests over one window, so each send mints a fresh id.
     let currentId: string | null = null
 
     const takePending = () => {
@@ -337,7 +278,6 @@ export class SoulPassWallet {
 
     session.listen(() => currentId, (msg) => {
       if (msg.type === 'SIGN_SUCCESS') {
-        // Popup stays open for the next sign — that is the point of a batch.
         takePending()?.resolve({ signature: msg.payload.signature })
       } else if (msg.type === 'ERROR') {
         const pending = takePending()
@@ -379,9 +319,7 @@ export class SoulPassWallet {
     }
   }
 
-  /** Convenience wrapper over {@link beginSignTransaction} for callers whose
-   * tx bytes are ready in the same tick as the user click. Most async
-   * tx-build flows should use `beginSignTransaction()` directly. */
+  /** `beginSignTransaction()` plus `send()`, for transaction bytes already built in the click's tick. */
   async signTransaction(
     serializedTx: Uint8Array,
     options?: SignTransactionOptions,
@@ -398,9 +336,8 @@ export class SoulPassWallet {
   }
 
   /**
-   * Sign `message` with the wallet's ML-DSA-44 key, bound to this page's origin
-   * as the browser reported it to the wallet. The bytes returned carry all that
-   * `verifySignedMessage` needs beside the message, the origin and the address.
+   * Signs with the wallet's ML-DSA-44 key, bound to this page's origin. The returned bytes are what
+   * `verifySignedMessage` takes.
    */
   async signMessage(message: Uint8Array): Promise<Uint8Array> {
     return this.beginSignMessage().send(message)
@@ -415,20 +352,9 @@ export class SoulPassWallet {
   }
 
   /**
-   * Re-prime in-memory state from a previously-persisted `connect()` payload.
-   * Use after a page reload where the dApp held on to the addresses
-   * (e.g. in sessionStorage) but the SDK has lost its runtime state — call
-   * before any `beginSign*()` so it passes `assertConnected()` without
-   * re-running WebAuthn.
-   *
-   * Silent: does NOT emit `connect`. It fires on fresh popup auth only; subscribers wired to re-init UI on `connect` should not run
-   * again on a session restore.
-   *
-   * Persisted state is untrusted input (anything with script access to the
-   * page can rewrite sessionStorage), so it is validated before it can reach
-   * a popup: both addresses must be canonical 32-byte base58, `publicKey`
-   * must equal `walletAddress`, and `walletAddress` must be the main vault of
-   * `accountAddress` — throws `TypeError`/`RangeError` otherwise.
+   * Restores a persisted `connect()` payload after a reload without re-running WebAuthn; does not emit `connect`. The
+   * state is untrusted: throws `TypeError`/`RangeError` unless both addresses are canonical, `publicKey` equals
+   * `walletAddress`, and that is the main vault of `accountAddress`.
    */
   restoreSession(state: {
     publicKey: VaultPda
@@ -473,7 +399,6 @@ export class SoulPassWallet {
     if (!this._connected) throw new SoulPassError('NOT_CONNECTED', 'Wallet not connected')
   }
 
-  /** Sign requests name the wallet by its identity (state PDA), never a vault. */
   private get signContext() {
     return {
       walletAddress: this._accountAddress!,
@@ -488,10 +413,8 @@ export class SoulPassWallet {
     return {
       transaction: uint8ArrayToBase64(serializedTx),
       ...this.signContext,
-      // The dApp-facing `walletAddress` / `publicKey` is the main vault, so that is the vault moved.
       vaultIndex: MAIN_VAULT_INDEX,
-      // Omit when absent or empty: the popup then builds plain Execute (disc 1), and
-      // encodeExecute throws on an empty ephemeralSignerBumps array.
+      // Omitted when empty: `encodeExecute` throws on an empty bumps array.
       ...(options?.ephemeralSignerBumps && options.ephemeralSignerBumps.length > 0
         ? { ephemeralSignerBumps: options.ephemeralSignerBumps }
         : {}),
@@ -499,22 +422,8 @@ export class SoulPassWallet {
   }
 
   /**
-   * Generic two-phase sign session. `buildMessage` and `parseSuccess` adapt
-   * the shared state machine to per-flow message types so SIGN_TRANSACTION
-   * and SIGN_MESSAGE can share the popup-ready / queue / cleanup wiring.
-   *
-   * `O` carries per-`send()` options (currently only SIGN_TRANSACTION uses
-   * this for ephemeral signer bumps); SIGN_MESSAGE callers parameterize as `void` and
-   * ignore the third arg. `M` pins the concrete message type so a
-   * `secondLeg` sees the payload it was built for, without narrowing.
-   *
-   * `secondLeg` — an alternate delivery leg the flow may settle through
-   * (today: the relay for dual-channel SIGN_TRANSACTION, see
-   * {@link startRelayLeg}). Started in send(); first terminal answer across
-   * legs wins. Its presence is the single signal that the popup may
-   * legitimately die mid-flow: it suppresses the close watchdog and makes a
-   * dead popup.send() non-fatal. Returns a disposer so the leg owns its own
-   * resources and cleanup stays a fixed size however many legs a flow grows.
+   * `secondLeg` is another delivery route (the relay) started in `send()`; the first terminal answer wins. When
+   * present, the popup may die mid-flow without failing it.
    */
   private beginSign<R, O = void, M extends SDKSignTransactionMessage | SDKSignMessageMessage = SDKSignTransactionMessage | SDKSignMessageMessage>(
     path: string,
@@ -559,11 +468,8 @@ export class SoulPassWallet {
 
     session.open(path)
 
-    // Second-leg flows arm no close watchdog at all: iOS grabbing the sign
-    // URL via universal link kills (or blanks) the popup without any
-    // postMessage — the EXPECTED shape of the app flow, not a user rejection.
-    // The second leg carries the session; only its terminal answer or its
-    // deadline ends the flow.
+    // With a second leg, no close watchdog: iOS taking the URL over kills or blanks the popup, which is not a user
+    // rejection.
     if (!secondLeg) {
       session.watchClose(() => {
         pending?.reject(new SoulPassError('POPUP_CLOSED', 'user closed the wallet window'))
@@ -586,10 +492,7 @@ export class SoulPassWallet {
           try {
             session.send(message)
           } catch (err) {
-            // With a second leg the popup may already be dead (takeover) —
-            // that leg is the flow now, so a dead postMessage must not
-            // reject. Without one there is nothing to fall back to, so the
-            // failure has to surface.
+            // With a second leg a dead popup must not reject; that leg is the flow now.
             if (!secondLeg) throw err
           }
           if (secondLeg) {
@@ -616,16 +519,8 @@ export class SoulPassWallet {
   }
 
   /**
-   * Second leg of a dual-channel sign: mirror the payload to the relay and
-   * poll for the app's answer. First terminal answer across both legs wins;
-   * the popup listener guards on `closed` exactly like `settle` does, so
-   * whichever settles first cleans up and the loser becomes a no-op.
-   *
-   * Returns a disposer that aborts the poll and clears the deadline — the leg
-   * owns its own resources instead of parking them in the caller's closure.
-   * Unless the relay itself gave the terminal answer, disposing also cancels
-   * the mailbox (once the payload has landed): a request the dApp is no longer
-   * waiting for must not stay claimable in the app for the rest of its TTL.
+   * Returns a disposer. Unless the relay already gave the terminal answer, disposing cancels the mailbox so the app
+   * cannot claim an abandoned request.
    */
   private startRelayLeg(
     channelId: string,
@@ -633,18 +528,11 @@ export class SoulPassWallet {
     settle: (outcome: { result: { signature: string } } | { error: Error }) => void,
   ): () => void {
     const abort = new AbortController()
-    // The payload landed and the relay has not yet given its one settling answer:
-    // only then is there a mailbox for the deadline or the disposer to cancel.
     let open = false
 
-    // Poll only after the payload lands: starting both in the same tick
-    // guarantees a first GET that races the POST creating the channel and can
-    // only ever come back `pending`. A PUT that didn't land means the mailbox
-    // doesn't exist — no app can ever answer, so skip the poll entirely and
-    // let the popup leg or the deadline end the flow.
+    // Poll only after the payload lands: a GET racing the POST that creates the channel only returns `pending`. If
+    // the PUT failed no app can answer, so skip polling.
     void (async () => {
-      // `payload` is already normalized by buildSignTxPayload (optional fields
-      // omitted, not undefined) — the relay takes it as is.
       const delivered = await this.signChannel.putPayload(channelId, payload)
       if (!delivered) return
       if (abort.signal.aborted) {
@@ -656,22 +544,21 @@ export class SoulPassWallet {
       try {
         result = await this.signChannel.pollResult(channelId, { signal: abort.signal })
       } catch {
-        return // aborted — the popup leg won or the session was cancelled
+        return
       }
       open = false
       settle(outcomeOf(result))
     })()
 
-    // At the deadline, ask the relay to close the mailbox rather than just
-    // walking away: if the app committed first, the transaction is landing and
-    // calling it a timeout would invite the dApp to retry it.
+    // Ask the relay to close the mailbox instead of just giving up: if the app committed first the transaction is
+    // landing, and reporting a timeout would invite a retry.
     let grace: ReturnType<typeof setTimeout> | undefined
     const deadline = setTimeout(async () => {
       if (!open) {
         settle({ error: new SoulPassError('TIMEOUT', 'no signer responded') })
         return
       }
-      open = false // this cancel gets the relay's one answer; the disposer must not send another
+      open = false // the relay answers this cancel once; the disposer must not send another
       const answer = await this.signChannel.cancel(channelId)
       if (answer?.status === 'committed') {
         grace = setTimeout(() => settle({
@@ -697,10 +584,9 @@ export class SoulPassWallet {
   }
 }
 
-/** The relay's terminal answer as the flow's outcome. */
 function outcomeOf(result: SignChannelResult): { result: { signature: string } } | { error: Error } {
   if (result.status === 'completed') {
-    // A v2 transaction is known by its message hash (64 hex characters), a v1 one by its first signature.
+    // A v2 transaction is known by its message hash (64 hex), a v1 one by its first signature.
     const { signature } = result
     return isBase58Signature(signature) || (typeof signature === 'string' && /^[0-9a-f]{64}$/.test(signature))
       ? { result: { signature } }

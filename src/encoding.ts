@@ -1,8 +1,4 @@
-/**
- * Standard base64 (RFC 4648 §4). Chunked to avoid the argument-count
- * RangeError that `String.fromCharCode(...bytes)` hits on large inputs
- * (signMessage payloads are dApp-controlled; v1 txs stay under 4096 B).
- */
+/** Chunked to avoid the RangeError `String.fromCharCode(...bytes)` hits on large inputs. */
 export function uint8ArrayToBase64(bytes: Uint8Array): string {
   const CHUNK = 0x8000;
   let bin = '';
@@ -12,7 +8,6 @@ export function uint8ArrayToBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
-/** Inverse of {@link uint8ArrayToBase64}. Throws on malformed input (`atob`). */
 export function base64ToUint8Array(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -20,7 +15,6 @@ export function base64ToUint8Array(base64: string): Uint8Array {
   return bytes;
 }
 
-/** RFC 4648 §5 base64url without padding. */
 export function base64urlNoPad(bytes: Uint8Array): string {
   return uint8ArrayToBase64(bytes)
     .replace(/\+/g, '-')

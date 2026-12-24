@@ -1,46 +1,4 @@
-/**
- * Off-chain reader for the SessionState account (`'T'` tag) and the
- * liveness predicate `SessionExecute` enforces.
- *
- * Mirrors `machine-wallet/program/src/state.rs::SessionState` (the validating
- * `deserialize` path) and the session checks in
- * `processor/session_execute.rs`. Pinned by `tests/fixtures/layout_kat.json`
- * (`session_t_p2_sol_cash1_credit1_sleeve1_passkey_creator`).
- *
- * Layout (`sessionAccountSize(P, C)` bytes, integers LE):
- *
- * | offset            | field                  | type                |
- * |-------------------|------------------------|---------------------|
- * | 0                 | tag                    | u8 (= 'T')          |
- * | 1                 | bump                   | u8                  |
- * | 2                 | wallet                 | [u8; 32]            |
- * | 34                | authority              | [u8; 32]            |
- * | 66                | created_slot           | u64                 |
- * | 74                | expiry_slot            | u64                 |
- * | 82                | revoked                | u8 (non-zero = yes) |
- * | 83                | wallet_creation_slot   | u64                 |
- * | 91                | authority_epoch        | u64                 |
- * | 99                | flags                  | u8                  |
- * | 100               | allowed_programs_count | u8 (P, 1..=8)       |
- * | 101               | generation             | u64                 |
- * | 109               | vault_index            | u16                 |
- * | 111               | vault_bump             | u8 (not read here)  |
- * | 112               | allowed_programs       | [[u8; 32]; P]       |
- * | B = 112 + 32P     | mandate_hash           | [u8; 32]            |
- * | B + 32            | creator                | AuthoritySlot       |
- * | B + 66            | rent_payer             | [u8; 32]            |
- * | B + 98            | cash_count             | u8 (C, 0..=5)       |
- * | B + 99            | cash                   | [CashMintState; C]  |
- * | B + 99 + 96C      | sleeve_count           | u8 (0..=16)         |
- * | B + 100 + 96C     | sleeve                 | [SleeveEntry; 16]   |
- *
- * A cash entry (96 B) is `mint(32) | per_tx_cap | period_cap | period_slots |
- * period_start_slot | spent_in_period | lifetime_cap | lifetime_spent |
- * cash_credit` (u64s at 32..96).
- *
- * The sleeve is pre-allocated at full capacity; slots past `sleeve_count` are
- * ignored, as on chain.
- */
+/** Reader for the SessionState account and the liveness check `SessionExecute` enforces. */
 
 import {
   AUTHORITY_SLOT_SIZE,
@@ -61,61 +19,41 @@ import { readKnownSlot, type WalletAuthoritySlot } from './authority-slot';
 import type { MachineWalletState } from '../wallet-state';
 
 /**
- * A session's per-mint budget: the signed policy plus the program's ledger.
- *
- * `spentInPeriod` / `lifetimeSpent` are outstanding principal. On a
- * NET_EXPOSURE session an inflow repays principal first and the surplus
- * becomes `cashCredit` (capped at `lifetimeCap`), which the next outflow
- * spends before drawing new principal; `perTxCap` still bounds the whole
- * outflow. Credit and outstanding lifetime principal are never both nonzero.
- * An owner renewal may lower caps below outstanding principal, so on a
- * NET_EXPOSURE session `spentInPeriod` / `lifetimeSpent` can exceed their caps.
+ * `spentInPeriod` / `lifetimeSpent` are outstanding principal. On a NET_EXPOSURE session inflows repay it and the
+ * surplus becomes `cashCredit`, spent first; a renewal may leave spent above a lowered cap.
  */
 export interface CashMintState extends CashMintPolicy {
   periodStartSlot: bigint;
   spentInPeriod: bigint;
   lifetimeSpent: bigint;
-  /** Reusable proceeds beyond outstanding principal (`cash_credit`), ≤ `lifetimeCap`. */
+  /** Proceeds beyond outstanding principal, ≤ `lifetimeCap`. */
   cashCredit: bigint;
 }
 
-/** A purchased non-cash balance the session tracks (`SleeveEntry`). */
 export interface SleeveEntry {
-  /** 32-byte mint. */
   mint: Uint8Array;
   amount: bigint;
 }
 
-/** Decoded SessionState account. Returned by {@link parseSessionState}. */
 export interface SessionState {
   bump: number;
-  /** 32-byte wallet PDA the session spends for. */
   wallet: Uint8Array;
-  /** 32-byte Ed25519 session key that signs `SessionExecute`. */
   authority: Uint8Array;
   createdSlot: bigint;
   generation: bigint;
-  /** The one wallet vault the session may move (`SessionExecute`'s vault account); fixed for its life. */
   vaultIndex: number;
-  /** Last slot at which the program still accepts the session. */
+  /** Last slot at which the program accepts the session. */
   expirySlot: bigint;
   revoked: boolean;
-  /** The wallet's `creation_slot` when the session was created. */
   walletCreationSlot: bigint;
-  /** The wallet's `authority_epoch` when the session was created. */
   authorityEpoch: bigint;
-  /** `SESSION_FLAG_*` bits. */
   flags: number;
-  /** 1..=8 program ids, 32 bytes each. */
   allowedPrograms: Uint8Array[];
   mandateHash: Uint8Array;
-  /** The wallet authority that created the session. */
   creator: WalletAuthoritySlot;
-  /** 32-byte CreateSession fee payer; the only rent refund target. */
   rentPayer: Uint8Array;
   /** 1..=5 budgets; exactly one under {@link NATIVE_SOL_MINT}. */
   cash: CashMintState[];
-  /** Live sleeve entries (`sleeve_count` of them). */
   sleeve: SleeveEntry[];
 }
 
@@ -135,7 +73,6 @@ const OFFSET = {
   VAULT_INDEX: 109,
 } as const;
 
-/** Offsets inside the budget segment, relative to `112 + 32P`. */
 const BUDGET = {
   MANDATE: 0,
   CREATOR: 32,
@@ -146,10 +83,7 @@ const BUDGET = {
 
 const budgetOffset = (programCount: number): number => SESSION_HEADER_SIZE + programCount * 32;
 
-/**
- * Exact account length for `programCount` allowed programs and `cashCount`
- * cash entries (`SessionState::size`): `852 + 32P + 96C`.
- */
+/** Exact account length: `852 + 32P + 96C`. */
 export function sessionAccountSize(programCount: number, cashCount: number): number {
   if (!Number.isInteger(programCount) || programCount < 0 || programCount > MAX_ALLOWED_PROGRAMS) {
     throw new RangeError(`sessionAccountSize: programCount must be 0..=${MAX_ALLOWED_PROGRAMS}, got ${programCount}`);
@@ -166,28 +100,7 @@ export function sessionAccountSize(programCount: number, cashCount: number): num
   );
 }
 
-/**
- * Parse a raw account body into a typed {@link SessionState}, rejecting
- * everything `SessionState::deserialize` rejects:
- *
- * - byte 0 is not `'T'` (`Unsupported SessionState account tag <n>`) — the
- *   retired `'S'` layout included;
- * - unknown `flags` bits;
- * - `allowed_programs_count` outside 1..=8, `cash_count` above 5, or a length
- *   other than exactly {@link sessionAccountSize}`(P, C)`;
- * - an all-zero wallet or authority, or `created_slot > expiry_slot`;
- * - a repeated allowed program, cash mint or sleeve mint;
- * - an unknown creator `sig_scheme`;
- * - a cash entry with a zero `period_cap` / `period_slots` / `lifetime_cap`,
- *   `cash_credit` above `lifetime_cap`, or both `cash_credit` and
- *   `lifetime_spent` nonzero;
- * - without NET_EXPOSURE, a spent counter above its cap or any `cash_credit`
- *   (only a NET_EXPOSURE session is renewed or earns credit);
- * - no SOL budget (no entry under {@link NATIVE_SOL_MINT});
- * - `sleeve_count` above 16, or a live sleeve mint that is also a cash mint.
- *
- * Every byte array in the result is a copy, never a view onto `data`.
- */
+/** Rejects, by throwing, whatever the program's deserializer rejects. Byte arrays in the result are copies. */
 export function parseSessionState(data: Uint8Array): SessionState {
   if (data.length < SESSION_HEADER_SIZE) {
     throw new Error(`SessionState account too small: ${data.length} < ${SESSION_HEADER_SIZE}`);
@@ -266,8 +179,6 @@ export function parseSessionState(data: Uint8Array): SessionState {
       hasZeroCashCap(e) ||
       (e.cashCredit > 0n && e.lifetimeSpent > 0n) ||
       e.cashCredit > e.lifetimeCap ||
-      // Only a NET_EXPOSURE session holds credit or is renewed (a renewal
-      // may lower caps below outstanding principal).
       (!netExposure &&
         (e.spentInPeriod > e.periodCap || e.lifetimeSpent > e.lifetimeCap || e.cashCredit !== 0n))
     ) {
@@ -323,17 +234,8 @@ export function parseSessionState(data: Uint8Array): SessionState {
 }
 
 /**
- * Whether `SessionExecute` would accept this session against `wallet` at
- * `currentSlot`: not revoked, not expired, the wallet not closed and
- * recreated since (`creation_slot`), and the wallet's authority set unchanged
- * since (`authority_epoch` — an authority removed, the root moved, the
- * threshold changed, or BumpEpoch).
- *
- * `expirySlot` is the last slot at which the program still accepts the
- * session (`session_execute.rs` fails only on `clock.slot > expiry_slot`), so
- * the expiry test is `currentSlot <= expirySlot`. The caller must pass the
- * wallet the session names (`session.wallet`); this predicate does not check
- * that pairing.
+ * Whether `SessionExecute` would accept the session now. The caller must pass the wallet named by `session.wallet`;
+ * the pairing is not checked.
  */
 export function isSessionLive(s: SessionState, wallet: MachineWalletState, currentSlot: bigint): boolean {
   return (

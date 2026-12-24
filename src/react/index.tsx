@@ -1,15 +1,6 @@
 /**
- * @soulpass/passkey-sdk/react — React integration layer.
- *
- * `<SoulPassProvider>` owns one `SoulPassWallet` instance, persists the
- * connection to sessionStorage, and silently restores it on page reload so
- * users don't re-tap their passkey on every refresh. `useSoulPass()` exposes
- * connection state and the signing API.
- *
- * The `beginSign*` functions returned by the hook are the SAME synchronous
- * functions as on `SoulPassWallet` — call them directly inside a click
- * handler, never after an `await`, or the browser drops the popup's
- * transient-user-activation grant.
+ * `<SoulPassProvider>` / `useSoulPass()`. Call the `beginSign*` functions directly in a click handler, never after an
+ * `await`, or the browser blocks the popup.
  */
 import {
   createContext,
@@ -31,7 +22,6 @@ import type {
   VaultPda,
 } from '../types'
 
-/** Shape persisted to sessionStorage — exactly `restoreSession()`'s input. */
 interface PersistedConnection {
   publicKey: VaultPda
   walletAddress: VaultPda
@@ -39,20 +29,14 @@ interface PersistedConnection {
 }
 
 export interface SoulPassContextValue {
-  /** The underlying wallet — an escape hatch for anything the hook doesn't surface. */
   wallet: SoulPassWallet
   connected: boolean
   connecting: boolean
-  /** Vault PDA — the user-facing Solana address. Null while disconnected. */
   walletAddress: VaultPda | null
-  /** MachineWallet state PDA — only needed for advanced flows (see ARCHITECTURE.md). */
   accountAddress: StatePda | null
-  /** Last connect() failure, cleared on the next attempt. */
   error: Error | null
-  /** Open the connect popup. Call from a click handler. */
   connect: () => Promise<void>
   disconnect: () => void
-  /** Synchronous passthroughs — call inside the click handler tick. */
   beginSignTransaction: () => SignTransactionSession
   beginSignMessage: () => SignMessageSession
   beginBatchSignTransaction: () => BatchSignTransactionSession
@@ -62,14 +46,8 @@ const SoulPassContext = createContext<SoulPassContextValue | null>(null)
 
 export interface SoulPassProviderProps {
   config?: SoulPassWalletConfig
-  /**
-   * Persist the connection to sessionStorage and restore it on reload
-   * (default true). The stored value is addresses + the short-lived access
-   * token — never key material; the passkey itself never leaves the
-   * authenticator.
-   */
+  /** Persist the connection (addresses only) to sessionStorage and restore it on reload (default true). */
   persist?: boolean
-  /** Override the sessionStorage key (default `soulpass:connection`). */
   storageKey?: string
   children: ReactNode
 }
@@ -77,11 +55,9 @@ export interface SoulPassProviderProps {
 function readPersisted(key: string): PersistedConnection | null {
   try {
     const raw = sessionStorage.getItem(key)
-    // Shape is checked once, by wallet.restoreSession.
     return raw ? (JSON.parse(raw) as PersistedConnection) : null
   } catch {
-    // Corrupt JSON / storage blocked — treat as signed-out, never throw
-    // during render bootstrap.
+    // Corrupt JSON or blocked storage means signed out; never throw during bootstrap.
     return null
   }
 }
@@ -90,7 +66,6 @@ function writePersisted(key: string, conn: PersistedConnection): void {
   try {
     sessionStorage.setItem(key, JSON.stringify(conn))
   } catch {
-    // Storage full / blocked — the in-memory state is still correct for this page view.
   }
 }
 
@@ -100,8 +75,7 @@ export function SoulPassProvider({
   storageKey,
   children,
 }: SoulPassProviderProps) {
-  // One wallet per provider lifetime. Config is captured on first render —
-  // remount the provider (e.g. via `key`) to change network.
+  // Config is captured on first render; remount (e.g. via `key`) to change network.
   const walletRef = useRef<SoulPassWallet | null>(null)
   if (walletRef.current === null) {
     walletRef.current = new SoulPassWallet(config)
@@ -110,16 +84,10 @@ export function SoulPassProvider({
 
   const key = storageKey ?? 'soulpass:connection'
 
-  // One state slot for the whole connection — `connected` and the address
-  // fields are all views of it, so the pieces can't drift apart and
-  // every write point is a single setConnection call.
   const [connection, setConnection] = useState<PersistedConnection | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [error, setError] = useState<Error | null>(null)
 
-  // Restore once on mount, before the user can interact. Synchronous
-  // (sessionStorage), so there is no "flash of signed-out" beyond the first
-  // render.
   useEffect(() => {
     if (!persist || typeof window === 'undefined') return
     if (wallet.connected) return
@@ -131,8 +99,7 @@ export function SoulPassProvider({
       sessionStorage.removeItem(key)
       return
     }
-    // What the wallet validated, not `saved`: stored JSON is untrusted, and one written by an older SDK still
-    // holds a forwarded token, which this rewrite drops.
+    // Write back what the wallet validated, not `saved`: stored JSON is untrusted.
     const restored: PersistedConnection = {
       publicKey: wallet.walletAddress!,
       walletAddress: wallet.walletAddress!,
@@ -142,7 +109,6 @@ export function SoulPassProvider({
     setConnection(restored)
   }, [])
 
-  // Keep React state honest if something disconnects the wallet directly.
   useEffect(() => {
     const onDisconnect = () => {
       setConnection(null)
@@ -173,13 +139,10 @@ export function SoulPassProvider({
   }, [wallet, persist, key])
 
   const disconnect = useCallback(() => {
-    // wallet.disconnect() emits 'disconnect' → the effect above clears
-    // state + storage.
     wallet.disconnect()
   }, [wallet])
 
-  // Bound passthroughs, NOT wrapped in anything async — the synchronous
-  // call-in-click-handler contract must survive the hook layer.
+  // Not wrapped in anything async: the call must stay in the click's tick.
   const beginSignTransaction = useCallback(
     () => wallet.beginSignTransaction(),
     [wallet],

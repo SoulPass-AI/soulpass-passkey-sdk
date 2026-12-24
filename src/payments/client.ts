@@ -35,20 +35,13 @@ const TERMINAL_STATUSES: ReadonlySet<string> = new Set<string>(
 const DEFAULT_DIRECT_NETWORKS = [
   'SOLANA', 'BASE', 'ETHEREUM', 'BSC', 'POLYGON', 'ARBITRUM', 'HYPEREVM', 'ROBINHOOD',
 ] as const
-// v2: the record became JSON `{ clientSecret, displayToken }` when the wallet
-// popup started fetching canonical intent state with a display-scoped token.
-// v1 (bare secret string) records are simply ignored — they only ever covered
-// a payment pending in this same tab, so none can meaningfully survive a
-// version bump of the SDK bundle.
 const DIRECT_SECRET_STORAGE_PREFIX = 'soulpass_direct_payment_v2:'
 
-/** The per-intent capabilities the SDK holds while a direct payment is pending. */
 interface DirectPaymentCapability {
   clientSecret: string
   displayToken: string
 }
 
-/** High-level, chain-neutral stablecoin payment orchestration. */
 export class SoulPassPayments {
   private readonly wallet: PaymentWallet
   private readonly provider: PaymentIntentProvider
@@ -57,13 +50,10 @@ export class SoulPassPayments {
   private readonly confirmationPollIntervalMs: number
   private readonly directSecrets = new Map<string, DirectPaymentCapability>()
   /**
-   * One checkout at a time per client. Two concurrent sessions would share one
-   * PopupManager, whose message handler is last-listener-wins — the first
-   * session's replies silently vanish. Rejecting the second call with
-   * PAYMENT_IN_PROGRESS is the honest version of that failure.
+   * One checkout at a time: two sessions would share one PopupManager, whose last listener wins, silently losing the
+   * first one's replies.
    */
   private activeSession: symbol | null = null
-  /** Per-browser idempotency salt, read once per client. See readOrCreateIdempotencySalt. */
   private salt: string | null = null
 
   constructor(config: SoulPassPaymentsConfig) {
@@ -84,9 +74,7 @@ export class SoulPassPayments {
   }
 
   /**
-   * Recover canonical state after `pay()` reports PAYMENT_STATUS_UNKNOWN.
-   * The short-lived capability remains SDK-internal and is restored from this
-   * tab's sessionStorage after a reload.
+   * Recovers canonical state after `pay()` reports PAYMENT_STATUS_UNKNOWN, including after a reload in the same tab.
    */
   async retrieveDirectPayment(paymentIntentId: string): Promise<PaymentIntent> {
     assertPaymentIntentId(paymentIntentId)
@@ -104,9 +92,8 @@ export class SoulPassPayments {
   }
 
   /**
-   * Permissionless one-call checkout. The popup is reserved synchronously,
-   * then the SDK creates its short-lived immutable PaymentIntent internally.
-   * Resolves only after canonical on-chain verification says `succeeded`.
+   * One-call checkout. Call synchronously from a user gesture; resolves only after canonical on-chain verification
+   * says `succeeded`.
    */
   async pay(input: DirectPaymentInput): Promise<PaymentResult> {
     const direct = normalizeDirectPayment(input)
@@ -119,8 +106,6 @@ export class SoulPassPayments {
       const idempotencyKey = generateIdempotencyKey(() => this.idempotencySalt(), direct.reference)
       created = await this.provider.createDirect({ ...direct, idempotencyKey })
       assertPaymentIntent(created.paymentIntent)
-      // The server records the order under the merchant's reference, or under
-      // the idempotency key when there is none.
       assertIntentMatchesDirectInput(created.paymentIntent, direct, direct.reference ?? idempotencyKey)
       assertClientSecret(created.clientSecret)
       assertDisplayToken(created.displayToken)
@@ -167,7 +152,6 @@ export class SoulPassPayments {
         JSON.stringify(capability),
       )
     } catch {
-      // Storage may be unavailable in privacy mode; in-memory recovery remains.
     }
   }
 
@@ -190,7 +174,6 @@ export class SoulPassPayments {
         return capability
       }
     } catch {
-      // Corrupt or unavailable storage is treated as no recovery capability.
     }
     return null
   }
@@ -200,13 +183,12 @@ export class SoulPassPayments {
     try {
       globalThis.sessionStorage?.removeItem(`${DIRECT_SECRET_STORAGE_PREFIX}${paymentIntentId}`)
     } catch {
-      // Best-effort cleanup for storage-restricted browsers.
     }
   }
 
   /**
-   * Reserve the chain-neutral wallet authorization surface synchronously.
-   * Retrieval, balance discovery and route preparation start in `confirm()`.
+   * Opens the wallet popup synchronously (call from a user gesture); retrieval, balance discovery and route
+   * preparation start in `confirm()`.
    */
   beginPayment(
     clientSecret: string,
@@ -219,11 +201,8 @@ export class SoulPassPayments {
   }
 
   /**
-   * Take the single-flight slot for one checkout and run `open` under it.
-   * Throws PAYMENT_IN_PROGRESS if a checkout is already in flight; a throw
-   * from `open` releases the slot before propagating, so a failed open can't
-   * wedge the client. The slot is otherwise released when the session settles
-   * or is cancelled.
+   * Runs `open` under the single-flight slot; throws PAYMENT_IN_PROGRESS if a checkout is in flight, and releases the
+   * slot if `open` throws.
    */
   private withSessionSlot<T>(open: (release: () => void) => T): T {
     if (this.activeSession !== null) {
@@ -234,8 +213,7 @@ export class SoulPassPayments {
     }
     const owner = Symbol('payment session')
     this.activeSession = owner
-    // A cancelled session can finish an outstanding request after a new
-    // checkout starts. Its cleanup must release only its own reservation.
+    // A cancelled session can finish late, after a new checkout started; it must release only its own reservation.
     const release = () => {
       if (this.activeSession === owner) this.activeSession = null
     }
@@ -252,20 +230,14 @@ export class SoulPassPayments {
     authorization: PaymentAuthorizationSession,
     release: () => void,
     options: BeginPaymentOptions = {},
-    /** Freshly created and already validated — skips one retrieve round-trip
-     * while the user is watching the checkout popup. Absent for beginPayment(),
-     * whose intent is server-owned and may have moved since the merchant saw it. */
+    /** Skips one retrieve for a freshly created intent. Absent for beginPayment(), whose intent may have moved. */
     seed?: { intent: PaymentIntent; displayToken: string },
   ): PaymentConfirmationSession {
     let state: 'open' | 'confirming' | 'settled' | 'cancelled' = 'open'
-    // Read through a function: cancel() can flip `state` while confirm() is
-    // awaiting, which TypeScript's control-flow narrowing cannot see.
+    // A function, because cancel() can flip `state` during an await and TypeScript's narrowing cannot see it.
     const sessionWasCancelled = () => state === 'cancelled'
 
-    // Every terminal transition releases the client's single-flight slot, so a
-    // merchant can start the next checkout the moment this one is over.
-    // A cancelled session's late request still settles here; it must not
-    // relabel the cancellation (confirm() would report SESSION_USED).
+    // A cancelled session's late request still settles here; it must not relabel the cancellation.
     const settle = () => {
       if (state === 'confirming') state = 'settled'
       release()
@@ -313,7 +285,6 @@ export class SoulPassPayments {
             this.preferredNetworks,
             options.settlementOptionId,
           )
-          // The popup is idle for this whole round-trip — let it say so.
           authorization.notifyPreparing?.(selected.option.id)
           prepared = await this.provider.prepare(clientSecret, {
             settlementOptionId: selected.option.id,
@@ -328,8 +299,7 @@ export class SoulPassPayments {
               { paymentIntentId: intent.id },
             )
           }
-          // The option checked above, not merely its id: in direct mode it is
-          // the one bound to the merchant's request.
+          // The option checked above, not merely its id: in direct mode it is bound to the merchant's request.
           const locked = prepared.paymentIntent.settlement
           if (locked?.id !== selected.option.id
             || locked.network !== selected.option.network
@@ -368,14 +338,8 @@ export class SoulPassPayments {
           }
         } catch (err) {
           settle()
-          // From execute() on, the wallet may have signed and broadcast. Only
-          // an explicit USER_REJECTED — sent before any signature exists —
-          // proves nothing moved; every other ending (window closed, signer
-          // error, cancel, a missing transaction id) is PAYMENT_STATUS_UNKNOWN.
-          // Classifying here rather than in each wallet makes that hold for
-          // every PaymentWallet, not just the ones that remember to. Attach the
-          // intent id — the one thing recovery needs — and keep it
-          // non-retryable (pay() keeps the recovery capability for this code).
+          // From execute() on the wallet may have broadcast. Only USER_REJECTED, sent before any signature exists,
+          // proves nothing moved; every other ending is PAYMENT_STATUS_UNKNOWN and not retryable.
           if (isSoulPassError(err) && err.code === 'USER_REJECTED') throw err
           throw new PaymentError(
             'PAYMENT_STATUS_UNKNOWN',
@@ -412,9 +376,7 @@ export class SoulPassPayments {
         } catch (err) {
           settle()
           if (isPaymentError(err) && err.code === 'PAYMENT_FAILED') throw err
-          // Deliberately NOT retryable: a transaction id exists, so value may
-          // already have moved. Retrying pay() here is the double-charge path
-          // this code exists to prevent — retrieve the same PaymentIntent.
+          // Not retryable: a transaction id exists, so value may have moved and retrying pay() could charge twice.
           throw new PaymentError(
             'PAYMENT_STATUS_UNKNOWN',
             'The transaction was submitted, but payment reconciliation did not finish. Retrieve this PaymentIntent — do not create a second payment.',
@@ -450,8 +412,7 @@ export class SoulPassPayments {
         )
       }
       if (Date.now() >= deadline) {
-        // Same rule as the completion path: a transaction id exists, so this
-        // is never retryable — retrieve, or let the webhook settle it.
+        // A transaction id exists, so never retryable.
         throw new PaymentError(
           'PAYMENT_STATUS_UNKNOWN',
           'The transaction was submitted, but on-chain confirmation is still pending. Retrieve this PaymentIntent — do not create a second payment.',
@@ -466,10 +427,7 @@ export class SoulPassPayments {
   }
 }
 
-/**
- * Pick a funded route deterministically: explicit override, then Solana,
- * configured preferences, and finally the merchant's original option order.
- */
+/** Deterministic: explicit override, then Solana, configured preferences, and the merchant's option order. */
 export function selectSettlementAccount(
   options: readonly PaymentSettlementOption[],
   accounts: readonly PaymentAccount[],
@@ -530,12 +488,7 @@ function assertClientSecret(clientSecret: string): void {
   }
 }
 
-/**
- * The display token is opaque (`pdt_…`) and validated only for presence — its
- * meaning belongs to the wallet and the payment API. The wallet hard-fails a
- * checkout without one, so catching its absence here turns a dead popup into a
- * typed error at the merchant boundary.
- */
+/** The wallet fails a checkout without a display token; catch it here as a typed error. */
 function assertDisplayToken(displayToken: string): void {
   if (typeof displayToken !== 'string' || displayToken.trim().length === 0) {
     throw new PaymentError(
@@ -648,29 +601,20 @@ function assertSettlementOption(option: PaymentSettlementOption, paymentIntentId
       paymentIntentId,
     })
   }
-  // Unit coherence, not arithmetic: the SDK surfaces `amount` and
-  // `merchantReceives` side by side, so they have to be denominated alike.
+  // `amount` and `merchantReceives` are shown side by side, so they must share a denomination.
   if (!sameMoney(option.amount, fee.amount)
     || !sameMoney(option.amount, option.merchantReceives)) {
     throw new PaymentError('PAYMENT_INTENT_INVALID', 'Settlement option money units do not match.', {
       paymentIntentId,
     })
   }
-  // Deliberately NOT re-derived here: `merchantReceives + fee === amount`, the
-  // fee-rate ceiling, the fee-recipient presence rule, and fee ≠ merchant
-  // recipient. A compromised server would satisfy all four by adjusting the
-  // fields together, so they buy no security; what they do buy is a hard
-  // version gate — a new fee model or settlement rail would make this SDK
-  // reject intents the server legitimately issued. Those invariants belong to
-  // the issuer (the payment wire is hand-mirrored, with no shared vectors:
-  // ARCHITECTURE.md).
+  // Fee arithmetic and recipient rules are deliberately not re-checked: a compromised server satisfies them by
+  // changing the fields together, and they would reject new fee models.
 }
 
 /**
- * Direct mode: the merchant's arguments are the one record of the order the
- * server did not write. An intent naming another price, asset, network or
- * recipient (a replayed older order, a server fault) is refused before the
- * wallet renders it.
+ * Direct mode: the merchant's arguments are the only record of the order the server did not write, so an intent that
+ * disagrees is refused before the wallet renders it.
  */
 function assertIntentMatchesDirectInput(
   intent: PaymentIntent,
@@ -714,9 +658,6 @@ function assertPreparedPayment(prepared: PreparedPayment): void {
       paymentIntentId: prepared.paymentIntent.id,
     })
   }
-  // The attempt/reference binding is NOT re-derived here, for the same reason
-  // as the fee invariants above: both fields come from one server response.
-  // The popup enforces it against the canonical prepared attempt before signing.
   assertExecution(prepared.execution, prepared.paymentIntent.id)
 }
 
@@ -726,11 +667,7 @@ function assertExecution(execution: PaymentExecution, paymentIntentId: string): 
       paymentIntentId,
     })
   }
-  // Known rails get a shape check so a malformed payload fails here rather
-  // than deep inside the wallet. An UNKNOWN rail is forwarded untouched: the
-  // popup ships with the server and can support a rail this SDK build predates,
-  // so rejecting here would make every new chain an SDK release plus a
-  // merchant-wide upgrade.
+  // An unknown rail is forwarded untouched: the popup may support one this SDK build predates.
   if (execution.kind === 'solana_machine_wallet_transfer') {
     if (
       execution.protocol !== 'solana_machine_wallet_execute_v1' ||
@@ -768,8 +705,6 @@ function assertPayable(intent: PaymentIntent): void {
 }
 
 function normalizePreparationError(err: unknown): SoulPassError {
-  // Same rule as the authorization leg: an already-typed rejection (payment or
-  // wallet-side) keeps its code; only untyped throws get a payment wrapper.
   if (isSoulPassError(err)) return err
   return new PaymentError(
     'PAYMENT_PREPARATION_FAILED',
@@ -821,11 +756,7 @@ function normalizeDirectPayment(input: DirectPaymentInput) {
   }
 }
 
-/**
- * Shape only. Whether this URL is one you are allowed to name is decided server-side
- * against the request Origin — a check the SDK could not perform honestly anyway, since
- * it would be asserting something about the page it is running in.
- */
+/** Shape only; the server decides against the request Origin whether this URL is allowed. */
 function normalizeWebhookUrl(value?: string): string | undefined {
   if (value === undefined) return undefined
   if (typeof value !== 'string') {
@@ -851,7 +782,6 @@ function normalizeWebhookUrl(value?: string): string | undefined {
   return trimmed
 }
 
-/** Trim and upper-case the caller's recipient map, keyed by family or network. */
 function normalizeRecipients(
   recipients: DirectPaymentInput['recipients'],
 ): ReadonlyMap<string, string> {
@@ -877,9 +807,8 @@ function normalizeRecipients(
 }
 
 /**
- * Expand the recipient map over the requested networks. An exact network key
- * wins over its family address; when the caller names no networks, every
- * default network whose family has an address is offered.
+ * An exact network key wins over its family address; with no networks named, every default network whose family has
+ * an address is offered.
  */
 function resolveSettlementOptions(
   requested: DirectPaymentInput['networks'],
@@ -966,14 +895,7 @@ function normalizeDirectMetadata(
   return normalized
 }
 
-/**
- * Validate the shape of a human decimal price and nothing more.
- *
- * How many decimal places the asset supports is a property of the configured
- * stablecoin, which the payment API resolves per network; pinning a token table
- * here only let this SDK disagree with it, and made "support USDT" mean an SDK
- * release plus a merchant-wide upgrade.
- */
+/** Shape only: the payment API resolves the decimal places per network. */
 function assertDecimalAmount(value: string): string {
   if (typeof value !== 'string' || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) {
     throw new PaymentError(
@@ -988,43 +910,23 @@ function assertDecimalAmount(value: string): string {
 }
 
 /**
- * Per-browser salt mixed into reference-derived idempotency keys.
- *
- * Without it the key is `sha256(reference)`, and `reference` is documented as your
- * order id — a value an attacker can often guess. Anyone could then spoof the Origin
- * header, pre-create an intent under the key your next checkout will derive, and every
- * real payment for that order would fail forever on "idempotency key was already used
- * with different parameters". Same-origin reference collisions between two shoppers had
- * a quieter version of the same problem: idempotent replay hands the second caller the
- * FIRST one's client secret, so one shopper's capability leaked to another.
- *
- * A salt fixes both because it makes the key unguessable while keeping the property the
- * key exists for — a double-click or a reload in THIS browser still converges on one
- * immutable intent. What it deliberately gives up is convergence across devices, which
- * was never a safe form of deduplication: two browsers are two shoppers until proven
- * otherwise.
+ * Per-browser salt in reference-derived idempotency keys. Without it an order id is guessable: anyone could
+ * pre-create an intent under your key, and two shoppers with one reference would share a client secret.
  */
 const DIRECT_IDEMPOTENCY_SALT_KEY = 'soulpass_direct_payment_salt_v1'
 const SALT_PATTERN = /^[0-9a-f]{32}$/
 
-/**
- * Read this browser's salt, minting and persisting one on first use. Uncached:
- * the caller (one SoulPassPayments instance) holds the result, so a storage
- * failure still yields one stable salt for that client's lifetime — which is
- * where double-clicks happen — and a new client re-reads storage.
- */
+/** A storage failure still yields one stable salt per client, which covers double-clicks. */
 function readOrCreateIdempotencySalt(): string {
   try {
     const stored = globalThis.localStorage?.getItem(DIRECT_IDEMPOTENCY_SALT_KEY)
     if (stored && SALT_PATTERN.test(stored)) return stored
   } catch {
-    // Privacy mode / partitioned storage — fall through to a client-lifetime salt.
   }
   const fresh = bytesToHex(randomBytes(16))
   try {
     globalThis.localStorage?.setItem(DIRECT_IDEMPOTENCY_SALT_KEY, fresh)
   } catch {
-    // Same as above: a client-lifetime salt is a weaker guarantee, not a broken one.
   }
   return fresh
 }

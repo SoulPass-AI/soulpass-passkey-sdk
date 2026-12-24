@@ -1,13 +1,7 @@
 /**
- * What `signMessage` returns: one byte string that carries everything a
- * verifier needs besides the message, so it travels where an Ed25519 wallet's
- * 64 bytes do.
- *
- *   sig_scheme(1) = MlDsa44 ‖ wallet PDA(32) ‖ public key(1312) ‖ signature(2420)
- *
- * The key signs `domainSeparate(origin, message)` itself, with an empty
- * ML-DSA context. A transaction is signed under its signer's address as the
- * context, so neither signature can stand for the other.
+ * `sig_scheme(1) = MlDsa44 ‖ wallet PDA(32) ‖ public key(1312) ‖ signature(2420)`. Signed over
+ * `domainSeparate(origin, message)` with an empty ML-DSA context; transactions use the signer address as context, so
+ * neither can pass for the other.
  */
 
 import { concatBytes, requireLength } from './_bytes';
@@ -18,7 +12,6 @@ const WALLET_BYTES = 32;
 export const MESSAGE_SIGNATURE_BYTES = 1 + WALLET_BYTES + ML_DSA_44_PUBLIC_KEY_BYTES + ML_DSA_44_SIGNATURE_BYTES;
 
 export interface MessageSignature {
-  /** The wallet PDA the key claims to be an authority of. */
   wallet: Uint8Array;
   publicKey: Uint8Array;
   signature: Uint8Array;

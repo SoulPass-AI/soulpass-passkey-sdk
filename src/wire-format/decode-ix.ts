@@ -1,17 +1,6 @@
 /**
- * Decoders paired with the instruction-data builders: Execute (1) /
- * ExecuteWithEphemeralSigners (16) / ExecuteBounded (25), SessionExecute (5)
- * and CreateSession (4).
- *
- * Each mirrors the program's decoder (`machine-wallet/program/src/instruction.rs`
- * `MachineWalletInstruction::unpack` + `parse_inner_instructions`) check for
- * check, so "decodes here" means "the program's decoder accepts it": a relayer
- * reading untrusted ix data (matrix-contract's sponsor) reads it exactly as the
- * chain will, instead of re-deriving offsets. One addition: an empty inner list
- * is rejected here although the decoder takes it, because every handler rejects
- * it and the builders never emit it.
- *
- * Malformed data throws `Error`. Byte arrays in the results are copies.
+ * Decoders that accept what the program's decoder accepts, except that an empty inner list is rejected. Malformed
+ * data throws `Error`; byte arrays in results are copies.
  */
 
 import { MachineWalletDisc } from './disc';
@@ -20,47 +9,40 @@ import { validateBalanceBounds, type BalanceBound } from './balance-bounds';
 import { FLAG_EPHEMERAL_SIGNER, FLAG_WRITABLE } from './inner-hash';
 import type { CashMintPolicy, SessionParams } from './session';
 
-/** One `(index, flags)` account entry; `index` points into the ix's remaining accounts (`accounts[4..]`). */
+/** `index` points into the ix's remaining accounts (`accounts[4..]`). */
 export interface DecodedAccountEntry {
   index: number;
   flags: number;
 }
 
-/** One inner instruction as encoded on the wire. */
 export interface DecodedInnerInstruction {
-  /** 32-byte program id. */
   programId: Uint8Array;
   accounts: DecodedAccountEntry[];
   data: Uint8Array;
 }
 
-/** Execute (disc 1), ExecuteWithEphemeralSigners (disc 16) or ExecuteBounded (disc 25) instruction data. */
 export interface DecodedExecute {
   disc:
     | typeof MachineWalletDisc.Execute
     | typeof MachineWalletDisc.ExecuteWithEphemeralSigners
     | typeof MachineWalletDisc.ExecuteBounded;
   maxSlot: bigint;
-  /** The vault that signs the inner instructions. */
   vaultIndex: number;
   /** 1..=4 bumps, present exactly when `disc` is 16. */
   ephemeralSignerBumps?: Uint8Array;
-  /** 0..=8 outcome bounds, present exactly when `disc` is 25. */
   bounds?: BalanceBound[];
   innerInstructions: DecodedInnerInstruction[];
 }
 
-/** SessionExecute (disc 5) instruction data. The vault is the session account's `vault_index`, not on the wire. */
+/** The vault is the session account's `vault_index`, not on the wire. */
 export interface DecodedSessionExecute {
   generation: bigint;
-  /** 0..=8 outcome bounds — ExecuteBounded's section. */
   bounds: BalanceBound[];
   innerInstructions: DecodedInnerInstruction[];
 }
 
 const VALID_ACCOUNT_FLAGS = FLAG_WRITABLE | FLAG_EPHEMERAL_SIGNER;
 
-/** Front-to-back reader over ix data, the counterpart of the program's `Reader`. */
 class Reader {
   private offset = 0;
   private readonly view: DataView;
@@ -97,7 +79,6 @@ class Reader {
     return this.view.getBigUint64(this.offset - 8, true);
   }
 
-  /** `r.finish()`: every byte consumed. */
   finish(): void {
     if (this.offset !== this.data.length) {
       throw new Error(`${this.label}: ${this.data.length - this.offset} trailing bytes`);
@@ -111,7 +92,6 @@ function readDisc(r: Reader, label: string, allowed: readonly number[]): number 
   return disc;
 }
 
-/** `parse_inner_instructions`: count u32, then count × (program_id, accounts_len, data_len, entries, data), to the end. */
 function readInnerInstructions(r: Reader, label: string): DecodedInnerInstruction[] {
   const count = r.u32();
   if (count === 0 || count > MAX_INNER_INSTRUCTIONS) {
@@ -137,7 +117,6 @@ function readInnerInstructions(r: Reader, label: string): DecodedInnerInstructio
   return out;
 }
 
-/** Decode Execute (disc 1), ExecuteWithEphemeralSigners (disc 16) or ExecuteBounded (disc 25) instruction data. */
 export function decodeExecuteIxData(data: Uint8Array): DecodedExecute {
   const label = 'Execute';
   const r = new Reader(data, label);
@@ -162,7 +141,6 @@ export function decodeExecuteIxData(data: Uint8Array): DecodedExecute {
   return { disc, maxSlot, vaultIndex, ephemeralSignerBumps, innerInstructions: readInnerInstructions(r, label) };
 }
 
-/** `BalanceBounds::from_bytes`: count ≤ 8, kind ≤ 1, no mint named twice. */
 function readBalanceBounds(r: Reader, label: string): BalanceBound[] {
   const count = r.u8();
   if (count > MAX_BALANCE_BOUNDS) throw new Error(`${label}: bound count ${count} above ${MAX_BALANCE_BOUNDS}`);
@@ -178,7 +156,6 @@ function readBalanceBounds(r: Reader, label: string): BalanceBound[] {
   return out;
 }
 
-/** Decode SessionExecute (disc 5) instruction data. */
 export function decodeSessionExecuteIxData(data: Uint8Array): DecodedSessionExecute {
   const label = 'SessionExecute';
   const r = new Reader(data, label);
@@ -187,12 +164,7 @@ export function decodeSessionExecuteIxData(data: Uint8Array): DecodedSessionExec
   return { generation, bounds: readBalanceBounds(r, label), innerInstructions: readInnerInstructions(r, label) };
 }
 
-/**
- * Decode CreateSession (disc 4) instruction data — the inverse of
- * `buildCreateSessionIxData`. Applies the decoder's checks only (program count
- * 1..=8, cash count ≤ 5, exact length); the handler's field checks are
- * `validateSessionParams`.
- */
+/** Applies the decoder's checks only; the handler's field checks are `validateSessionParams`. */
 export function decodeCreateSessionIxData(data: Uint8Array): SessionParams & { maxSlot: bigint } {
   const label = 'CreateSession';
   const r = new Reader(data, label);

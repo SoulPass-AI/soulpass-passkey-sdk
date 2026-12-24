@@ -4,17 +4,8 @@ import type { PaymentErrorCode, SoulPassErrorContext } from '../errors'
 export type { PaymentErrorCode }
 
 /**
- * Payment-layer failure with enough context to recover safely.
- *
- * A subclass of {@link SoulPassError} rather than a parallel hierarchy: one
- * `await soulpass.pay()` can reject with a wallet-side code (`POPUP_BLOCKED`,
- * `USER_REJECTED`) or a payment-side one, and a caller should need exactly one
- * `catch` shape for both.
- *
- * A transaction id on `PAYMENT_STATUS_UNKNOWN` means value may already have
- * moved. The caller must retrieve the PaymentIntent instead of starting a new
- * payment, which is how the SDK avoids turning a response-loss into a double
- * charge.
+ * A transaction id on `PAYMENT_STATUS_UNKNOWN` means value may have moved: retrieve the PaymentIntent, never start a
+ * new payment.
  */
 export class PaymentError extends SoulPassError {
   override readonly code: PaymentErrorCode
@@ -30,11 +21,7 @@ export class PaymentError extends SoulPassError {
   }
 }
 
-/**
- * Narrow to a payment-layer failure. Prefer `isSoulPassError` at dApp
- * boundaries — it covers wallet-side rejections too; use this only when the
- * branch genuinely needs the payment inventory (e.g. reading `paymentIntentId`).
- */
+/** `isSoulPassError` also covers wallet-side rejections; use this to read payment fields. */
 export function isPaymentError(err: unknown): err is PaymentError {
   if (!(err instanceof Error)) return false
   const code = (err as { code?: unknown }).code

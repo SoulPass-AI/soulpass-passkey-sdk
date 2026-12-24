@@ -6,9 +6,8 @@ import { HttpPaymentIntentProvider, paymentApiBaseFromRoot } from './http-provid
 
 export interface CreateSoulPassPaymentsConfig extends SoulPassWalletConfig {
   /**
-   * Payment API base including the service context and `/v1` (e.g.
-   * `https://api.soulpass.ai/api/system/v1`); defaults from the wallet
-   * environment.
+   * Payment API base including the service context and `/v1` (e.g. `https://api.soulpass.ai/api/system/v1`); default
+   * from the wallet environment.
    */
   paymentApiUrl?: string
   preferredNetworks?: readonly string[]
@@ -16,7 +15,6 @@ export interface CreateSoulPassPaymentsConfig extends SoulPassWalletConfig {
   confirmationPollIntervalMs?: number
 }
 
-/** Zero-registration production client for `await soulpass.pay(...)`. */
 export function createSoulPassPayments(
   config: CreateSoulPassPaymentsConfig = {},
 ): SoulPassPayments {

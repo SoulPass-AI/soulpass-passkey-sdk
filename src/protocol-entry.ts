@@ -1,11 +1,3 @@
-// @soulpass/passkey-sdk/protocol — MachineWallet protocol layer.
-//
-// The TypeScript single source of truth for MachineWallet wire formats,
-// account-state parsing, and PDA/signature primitives. Ordinary dApp
-// integrations never need this entry — it exists for the popup, for
-// advanced flows (ephemeral signers, nonce prediction), and for keeping
-// TS / Swift / Rust byte-identical (see ARCHITECTURE.md).
-
 export {
   MACHINE_WALLET_PROGRAM_ADDRESS,
   MAX_SLOT_WINDOW,
@@ -95,9 +87,6 @@ export { encodeMessageSignature } from './wire-format/message-signature'
 export { verifySignedMessage } from './message-verify'
 export type { SignedMessageInput } from './message-verify'
 
-// The popup is the other half of every message the SDK sends, so it consumes
-// these instead of re-declaring them. Hand-mirrored envelopes are how a new
-// message type (PAYMENT_PREPARING) ends up handled on one side only.
 export type {
   SDKPaymentDiscoverMessage,
   SDKPaymentPreparingMessage,

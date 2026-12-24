@@ -1,13 +1,6 @@
 /**
- * In-app browser detection.
- *
- * WebAuthn (and often window.open) is unavailable inside third-party apps'
- * embedded WKWebViews — WeChat, Facebook, Instagram et al. A passkey wallet
- * that silently fails there burns the integration's funnel; detecting the
- * host and telling the user to open the system browser is the only fix we
- * control. Detection is UA-token based: these hosts all stamp their UA, and
- * hosts that use SFSafariViewController (which supports passkeys) don't need
- * blocking — so the list stays known-broken-only, never heuristic.
+ * WebAuthn is unavailable in some apps' embedded webviews. The UA list holds known-broken hosts only; hosts using
+ * SFSafariViewController support passkeys.
  */
 import { SoulPassError } from './errors'
 

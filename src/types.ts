@@ -1,28 +1,7 @@
-//
-// SoulPass wallets carry TWO Solana PDAs with very different semantics:
-//   • vault PDA  — SystemProgram-owned, holds funds + ATAs (user-facing).
-//                  A wallet has a vault per u16 index; the connected address
-//                  is vault 0 (`MAIN_VAULT_INDEX`), the owner's main account.
-//   • state PDA  — program-owned MachineWallet account, holds nonce /
-//                  authorities / threshold (protocol seed for ephemeral
-//                  signer derivation + Execute nonce prediction).
-//
-// Both are base58 strings, so a plain `string` type cannot stop the recurring
-// 0x7d2 ConstraintSigner bug where the vault PDA leaks into the state PDA
-// slot (`predictNextExecuteNonce` against the vault — a SystemProgram-owned
-// account with no data — reads as "not deployed" and returns 0). Branding them
-// as nominal types makes such misuse a compile error at every API boundary.
-//
-// Stamp the brand with `validateVaultPda` / `validateStatePda`: they throw on
-// anything that is not a canonical 32-byte base58 key, so a corrupted or
-// XSS-doctored value (sessionStorage rehydration, dApp user input) fails at
-// the ingest site instead of leaking garbage downstream.
+// Vault and state PDAs are both base58 strings but not interchangeable, so they are branded. `validateVaultPda` /
+// `validateStatePda` stamp the brand and throw on a non-canonical 32-byte key.
 
-// `import type` only — types.ts must stay peerDep-free at runtime so SDK
-// users who consume just the wire-format pieces don't pay the
-// @solana/web3.js cost. The PublicKey-form brands below are pure
-// compile-time refinements; their factory bodies have no PublicKey
-// runtime reference.
+// `import type` only: web3.js is an optional peer, so nothing here may need it at runtime.
 import type { PublicKey } from '@solana/web3.js'
 import { base58ToPubkeyBytes } from './wire-format/base58'
 import type {
@@ -31,8 +10,6 @@ import type {
   PaymentIntent,
 } from './payment-wire'
 
-// Wire-level payment types are protocol surface, so core owns them and hands
-// them on; `./payments` is a consumer of this file, not a dependency of it.
 export type * from './payment-wire'
 
 declare const __vaultPdaBrand: unique symbol
@@ -40,76 +17,51 @@ declare const __statePdaBrand: unique symbol
 declare const __vaultPdaKeyBrand: unique symbol
 declare const __statePdaKeyBrand: unique symbol
 
-/** Vault PDA (SystemProgram-owned, user-facing receive address; vault 0 for the connected wallet). Base58. */
 export type VaultPda = string & { readonly [__vaultPdaBrand]: true }
-/** MachineWallet state PDA (program-owned, protocol seed). Base58. */
 export type StatePda = string & { readonly [__statePdaBrand]: true }
-/** {@link PublicKey} known to be a vault PDA. */
 export type VaultPdaKey = PublicKey & { readonly [__vaultPdaKeyBrand]: true }
-/** {@link PublicKey} known to be a MachineWallet state PDA. */
 export type StatePdaKey = PublicKey & { readonly [__statePdaKeyBrand]: true }
 
 function assertPubkeyString(value: unknown, label: string): asserts value is string {
   if (typeof value !== 'string') {
     throw new TypeError(`${label} must be a base58 string, got ${typeof value}`)
   }
-  // Throws RangeError on a bad alphabet or a length other than 32 bytes —
-  // exactly what `new PublicKey()` rejects, without the web3.js dependency.
+  // Throws RangeError on a bad alphabet or a length other than 32 bytes.
   base58ToPubkeyBytes(value)
 }
 
-/** Validate `s` is a canonical base58 Solana pubkey and stamp the {@link VaultPda} brand. */
 export function validateVaultPda(s: string): VaultPda {
   assertPubkeyString(s, 'vault PDA')
   return s as VaultPda
 }
-/** Validate `s` is a canonical base58 Solana pubkey and stamp the {@link StatePda} brand. */
 export function validateStatePda(s: string): StatePda {
   assertPubkeyString(s, 'state PDA')
   return s as StatePda
 }
 
-/** Cast a {@link PublicKey} to {@link VaultPdaKey}. Caller asserts the value is a vault PDA. */
+/** Unchecked cast: the caller asserts `pk` is a vault PDA. */
 export function asVaultPdaKey(pk: PublicKey): VaultPdaKey { return pk as VaultPdaKey }
-/** Cast a {@link PublicKey} to {@link StatePdaKey}. Caller asserts the value is a state PDA. */
+/** Unchecked cast: the caller asserts `pk` is a MachineWallet state PDA. */
 export function asStatePdaKey(pk: PublicKey): StatePdaKey { return pk as StatePdaKey }
 
 export type SoulPassNetwork = 'mainnet-beta' | 'devnet'
 
 export interface SoulPassWalletConfig {
-  /** Solana network */
   network?: SoulPassNetwork
-  /** Override signing page base URL (default: https://soulpass.ai) */
+  /** Signing page base URL (default: https://soulpass.ai) */
   walletUrl?: string
-  /**
-   * Override the soulpass API base (default: derived from walletUrl —
-   * `soulpass.ai` → `https://api.soulpass.ai/api`, env-prefixed hosts to
-   * their env api hosts). Used by the dual-channel sign relay and, unless
-   * `paymentApiUrl` is set, the payments client.
-   */
+  /** soulpass API base (default: derived from `walletUrl`) */
   apiUrl?: string
 }
 
 export interface WalletState {
   connected: boolean
-  /**
-   * User-facing Solana address — the vault PDA. Same value as
-   * {@link walletAddress}; both exist so `publicKey` stays the idiomatic
-   * wallet-adapter accessor while `walletAddress` is the explicit name.
-   */
+  /** The vault PDA, base58; same value as {@link walletAddress}. */
   publicKey: VaultPda | null
-  /** Alias for {@link publicKey} — the vault PDA, base58. */
   walletAddress: VaultPda | null
-  /**
-   * MachineWallet state PDA — distinct from {@link walletAddress}. See
-   * {@link StatePda} for the full semantics; the brand prevents accidental
-   * cross-assignment in caller code.
-   */
   accountAddress: StatePda | null
 }
 
-/** Derived from the {@link SDKMessage} union — a new message variant can't
- * land there and silently miss this type. */
 export type SDKMessageType = SDKMessage['type']
 
 export interface SDKConnectMessage {
@@ -124,36 +76,18 @@ export interface SDKSignTransactionMessage {
   type: 'SIGN_TRANSACTION'
   id: string
   payload: {
-    /** Base64-serialized v1 transaction with inline accounts. */
     transaction: string
     /**
-     * MachineWallet state PDA — the wallet's identity, never a vault. The
-     * signer accepts the request only for its own wallet and derives the
-     * vault it shows and signs for from `(walletAddress, vaultIndex)`; a
-     * vault address from the dApp is never trusted.
+     * MachineWallet state PDA, never a vault. The signer derives the vault from `(walletAddress, vaultIndex)` and
+     * never trusts a vault address from the dApp.
      */
     walletAddress: StatePda
-    /** The vault the transaction moves (u16; `MAIN_VAULT_INDEX` today). */
+    /** The vault the transaction moves (u16). */
     vaultIndex: number
-    /** Forwarded from SDK config so the popup picks the right RPC */
     network: SoulPassNetwork
     /**
-     * Caller-supplied bumps for per-Execute ephemeral signer PDAs. When
-     * provided AND non-empty, the popup compiles the inner instructions
-     * into a `disc=16 ExecuteWithEphemeralSigners` call, where each bump
-     * is fed into `Pubkey::create_program_address` against seeds
-     * `["machine_ephemeral", walletAddress, walletNonce_le, index, bump]`.
-     * Inner-ix accounts referencing those derived PDAs must set
-     * `AccountEntry.FLAG_EPHEMERAL_SIGNER` (bit 1) so the on-chain handler
-     * promotes them to signer at CPI time.
-     *
-     * Length must match the number of ephemeral signers the dApp asked
-     * for via {@link deriveEphemeralSigners}; reusing those PDAs in the
-     * inner ixs is the dApp's responsibility. Maximum is the program's
-     * MAX_EPHEMERAL_SIGNERS (4).
-     *
-     * Omit it (or pass an empty array, which the SDK drops) for plain
-     * Execute (disc 1); the ix builders reject an empty bumps array.
+     * Bumps for the ephemeral signer PDAs, one per signer requested from {@link deriveEphemeralSigners}, at most 4;
+     * inner accounts using them must set `AccountEntry.FLAG_EPHEMERAL_SIGNER`. Omitted or empty means plain Execute.
      */
     ephemeralSignerBumps?: number[]
   }
@@ -163,22 +97,15 @@ export interface SDKSignMessageMessage {
   type: 'SIGN_MESSAGE'
   id: string
   payload: {
-    /** base64 message bytes */
     message: string
-    /** MachineWallet state PDA — the wallet's identity, never a vault. */
     walletAddress: StatePda
     network: SoulPassNetwork
   }
 }
 
 /**
- * First leg of one /wallet/pay session: render the intent and discover balances.
- *
- * `displayToken` is the display-scoped capability issued with the intent. The
- * wallet uses it to fetch canonical intent state from the payment API and
- * renders only that — the relayed `intent` is a hint for instant first paint,
- * never the source of truth, because everything in this payload arrives from
- * the merchant page. The wallet hard-fails without a token, so it is required.
+ * First leg of a /wallet/pay session. `displayToken` is required: the wallet renders the intent fetched with it,
+ * never the merchant page's relayed `intent`.
  */
 export interface SDKPaymentDiscoverMessage {
   type: 'PAYMENT_DISCOVER'
@@ -186,19 +113,13 @@ export interface SDKPaymentDiscoverMessage {
   payload: { intent: PaymentIntent; displayToken: string }
 }
 
-/**
- * Between the two legs the merchant calls the payment API to lock an attempt,
- * which the popup cannot observe — without this notice it renders a frozen
- * balance list for the whole server round-trip. Advisory: the popup may ignore
- * it, and the SDK never waits for a reply.
- */
+/** Advisory notice that the merchant is locking an attempt; no reply is awaited. */
 export interface SDKPaymentPreparingMessage {
   type: 'PAYMENT_PREPARING'
   id: string
   payload: { settlementOptionId: string }
 }
 
-/** Second leg: authorize and submit the server-prepared chain execution. */
 export interface SDKPaymentExecuteMessage {
   type: 'PAYMENT_EXECUTE'
   id: string
@@ -213,45 +134,29 @@ export type SDKMessage =
   | SDKPaymentPreparingMessage
   | SDKPaymentExecuteMessage
 
-// actual payload later when the dApp's async tx-build resolves. The popup
-// already supports a waiting/placeholder phase (the sign page renders
-// "Waiting for transaction…" until SIGN_TRANSACTION arrives) — this API just
-// reflects the split on the SDK side so the caller can split the
-// gesture-preserving open() from the data-ready send(). ---
-
 /** Per-call wallet authorization options; transaction resources live in the v1 message. */
 export interface SignTransactionOptions {
   /**
-   * Bumps for the ephemeral signer PDAs the dApp derived via
-   * {@link deriveEphemeralSigners}. Their pubkeys must already appear in the
-   * inner instructions flagged with `FLAG_EPHEMERAL_SIGNER`.
-   *
-   * See {@link SDKSignTransactionMessage.payload.ephemeralSignerBumps}.
+   * Bumps for the ephemeral signer PDAs from {@link deriveEphemeralSigners}; their keys must appear in the inner
+   * instructions flagged `FLAG_EPHEMERAL_SIGNER`.
    */
   ephemeralSignerBumps?: number[]
 }
 
 export interface SignTransactionSession {
-  /** Deliver the serialized transaction to the popup. Resolves with the
-   * Solana signature once the popup completes; rejects on failure. Calling
-   * twice on the same session throws — sessions are single-shot. */
+  /**
+   * Resolves with the signature once the wallet has submitted the transaction. Calling twice rejects: sessions are
+   * single-shot.
+   */
   send(
     serializedTx: Uint8Array,
     options?: SignTransactionOptions,
   ): Promise<{ signature: string }>
-  /** Close the popup without sending data. Subsequent `send()` rejects with
-   * `CANCELLED`. Safe to call multiple times; no-op after `send()` resolves. */
+  /** Closes the popup; a later `send()` rejects with `CANCELLED`. Idempotent. */
   cancel(reason?: string): void
 }
 
-/**
- * Multi-shot counterpart of `SignTransactionSession`. The popup is opened ONCE
- * and stays open across N consecutive signs; `send()` may be called serially N
- * times. Structurally identical to `SignTransactionSession` — the single-shot
- * vs multi-shot contract is enforced by the session implementation, not the type.
- *
- * Call `cancel()` when done (success or error) — it is idempotent.
- */
+/** Like `SignTransactionSession`, but `send()` may be called serially; call `cancel()` when done. */
 export type BatchSignTransactionSession = SignTransactionSession
 
 export interface SignMessageSession {
@@ -268,14 +173,8 @@ export interface PopupConnectSuccessMessage {
   type: 'CONNECT_SUCCESS'
   id: string
   payload: {
-    /** Same value as {@link walletAddress} — the vault PDA. */
     publicKey: VaultPda
-    /** Vault PDA — user-facing receive address (funds + ATAs live here). */
     walletAddress: VaultPda
-    /**
-     * MachineWallet state PDA — see {@link StatePda}. The brand prevents
-     * `walletAddress` (vault PDA) from being substituted here in caller code.
-     */
     accountAddress: StatePda
   }
 }
@@ -285,11 +184,8 @@ export interface PopupSignSuccessMessage {
   id: string
   payload: {
     /**
-     * SIGN_TRANSACTION: what the cluster knows the transaction by — its first
-     *   signature (base58), or a v2 transaction's message hash (64 lowercase hex) — the tx has
-     *   already been submitted by the wallet; this is what a dApp
-     *   passes to `connection.confirmTransaction`.
-     * SIGN_MESSAGE: `encodeMessageSignature` bytes (base64).
+     * SIGN_TRANSACTION: the first signature (base58), or a v2 transaction's message hash (64 lowercase hex), already
+     * submitted by the wallet. SIGN_MESSAGE: the `encodeMessageSignature` bytes, base64.
      */
     signature: string
   }
@@ -311,11 +207,7 @@ export interface PopupErrorMessage {
   type: 'ERROR'
   id: string
   payload: {
-    /**
-     * Every code a popup build emits today. The SDK still maps anything
-     * outside the SoulPassError inventory to `UNKNOWN`, so a newer popup
-     * adding a code degrades instead of leaking an untyped string.
-     */
+    /** The SDK maps a code outside the SoulPassError inventory to `UNKNOWN`. */
     code:
       | 'USER_REJECTED'
       | 'PASSKEY_FAILED'

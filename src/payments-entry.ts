@@ -4,8 +4,7 @@ export type { CreateSoulPassPaymentsConfig } from './payments/factory'
 export { HttpPaymentIntentProvider } from './payments/http-provider'
 export { PaymentError, isPaymentError } from './payments/errors'
 export type { PaymentErrorCode } from './payments/errors'
-// PaymentError extends SoulPassError, so a merchant catching a payment also
-// needs the base guard for wallet-side codes (USER_REJECTED, POPUP_CLOSED).
+// A payment can also reject with wallet-side codes, so the base guard is exported too.
 export { SoulPassError, isSoulPassError } from './errors'
 export type { SoulPassErrorCode, SoulPassErrorContext } from './errors'
 export type {
@@ -38,7 +37,6 @@ export type {
   SolanaMachineWalletExecution,
   SoulPassPaymentsConfig,
 } from './payments/types'
-// Server-side: authenticate a direct-mode webhook, then check it is YOUR order.
 export {
   verifyPaymentWebhook,
   assertPaymentWebhookMatchesOrder,

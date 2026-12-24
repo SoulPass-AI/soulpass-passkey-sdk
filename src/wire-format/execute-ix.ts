@@ -1,11 +1,4 @@
-/**
- * Pure-byte builders for MachineWallet instruction `data` blobs. These return
- * `Uint8Array` only — `keys` and `programId` are the caller's responsibility,
- * because Node-backend usage (matrix-contract) and browser usage (popup) wrap
- * the data in their own `TransactionInstruction` types.
- *
- * Mirrors `machine-wallet/program/src/instruction.rs` decoders byte-for-byte.
- */
+/** Byte builders for MachineWallet instruction data; `keys` and `programId` are the caller's. */
 
 import { MachineWalletDisc } from './disc';
 import { MAX_INNER_INSTRUCTIONS } from './constants';
@@ -25,75 +18,22 @@ import type { VaultPdaKey } from '../types';
 import { PublicKey } from '@solana/web3.js';
 
 /**
- * Build the data blob for `Execute` (disc=1), `ExecuteWithEphemeralSigners`
- * (disc=16) or `ExecuteBounded` (disc=25). Picks the format from which of
- * `ephemeralSignerBumps` / `bounds` is provided (both throws); bumps must hold
- * 1..=`MAX_EPHEMERAL_SIGNERS` (4), bounds at most `MAX_BALANCE_BOUNDS` (8).
- *
- * Layouts (mirrors `instruction.rs::Execute::deserialize` and `::ExecuteWithEphemeralSigners::deserialize`):
- *
- *   disc=1:
- *     [tag(1)=1] [max_slot u64 LE] [vault_index u16 LE]
- *     [inner_count u32 LE] [encoded inner ixs...]
- *
- *   disc=16:
- *     [tag(1)=16] [max_slot u64 LE] [vault_index u16 LE]
- *     [num_ephemeral u8] [bumps(num_ephemeral bytes)]
- *     [inner_count u32 LE] [encoded inner ixs...]
- *
- *   disc=25:
- *     [tag(1)=25] [max_slot u64 LE] [vault_index u16 LE]
- *     [bound_count u8] [bound_count × (mint 32 | kind u8 | amount u64 LE)]
- *     [inner_count u32 LE] [encoded inner ixs...]
- *
- * Inner instruction encoding (mirrors `InnerInstruction` Borsh layout):
- *
- *   [program_id(32)]
- *   [accounts_len u16 LE]
- *   [data_len u16 LE]
- *   [account_entries: (index u8, flags u8) * accounts_len]
- *   [data (data_len bytes)]
- *
- * The `index` field refers to position in a de-duplicated `remainingAccounts`
- * list — see {@link encodeRemainingAccounts}. Callers building the full
- * `TransactionInstruction` MUST pass the same list to the on-chain ix's `keys`
- * tail in the same order, or the chain's account scanner will read the wrong
- * pubkey for `index`.
+ * Builds Execute, ExecuteWithEphemeralSigners (`ephemeralSignerBumps`, 1..=4) or ExecuteBounded (`bounds`, at most
+ * 8); throws if given both. The list given to `remainingAccounts` must be appended to the ix keys in the same order.
  */
 export function buildExecuteIxData(args: {
   maxSlot: bigint;
-  /**
-   * The vault that signs the inner instructions (u16). Internal: {@link encodeExecute}
-   * feeds the same index to the signed message and account 3.
-   */
   vaultIndex: number;
   innerInstructions: ReadonlyArray<InnerInstruction>;
-  /**
-   * De-duplicated remaining-accounts list produced by
-   * {@link encodeRemainingAccounts}. Required so `index` bytes line up with
-   * what the caller will pass as the ix's tail keys.
-   */
   remainingAccounts: ReadonlyArray<RemainingAccount>;
-  /**
-   * Per-call ephemeral signer bumps (1..=4). Present switches to disc=16; the same
-   * bumps must have fed `computeExecuteEphemeralMessage` so the operation_hash the
-   * authenticator signed matches what the chain recomputes.
-   */
+  /** 1..=4 bumps; the same ones must have fed `computeExecuteEphemeralMessage`. */
   ephemeralSignerBumps?: Uint8Array;
-  /**
-   * Outcome bounds. Present switches to disc=25; the same bounds must have fed
-   * `computeExecuteBoundedMessage`.
-   */
+  /** The same bounds must have fed `computeExecuteBoundedMessage`. */
   bounds?: ReadonlyArray<BalanceBound>;
 }): Uint8Array {
   return executeIxData(args, executeVariant(args));
 }
 
-/**
- * Which Execute an operation is, as one value both projections read: the disc,
- * its extra operands (between vault_index and the inner list) and the signed
- * message — so the ix data and the challenge cannot pick different variants.
- */
 interface ExecuteVariant {
   disc: number;
   operands: Uint8Array[];
@@ -135,52 +75,34 @@ function executeIxData(
   ]);
 }
 
-/**
- * One Execute (disc=1), ExecuteWithEphemeralSigners (disc=16) or
- * ExecuteBounded (disc=25): the single
- * value the signed message, the ix data and the ix accounts are all projected
- * from by {@link encodeExecute}.
- */
 export interface ExecuteOperation extends FundsNonceBound {
-  /** The vault that signs the inner instructions (u16; `MAIN_VAULT_INDEX` for the main account). */
   vaultIndex: number;
-  /**
-   * 1..=64 inner instructions, ephemeral-signer accounts already flagged
-   * `isEphemeralSigner` — the hash and the encoded flags read the same list.
-   */
+  /** 1..=64 inner instructions, ephemeral-signer accounts already flagged `isEphemeralSigner`. */
   innerInstructions: ReadonlyArray<InnerInstruction>;
-  /** 1..=`MAX_EPHEMERAL_SIGNERS` (4) bumps selects disc=16; omit for disc=1 (empty throws). */
+  /** 1..=4 bumps; omit for a plain Execute (empty throws). */
   ephemeralSignerBumps?: Uint8Array;
   /**
-   * Outcome bounds select disc=25 (ExecuteBounded): the vault's least net
-   * balance change per mint, checked on chain after the CPIs. Exclusive with
-   * `ephemeralSignerBumps`. An empty list is valid: then no balance may fall.
+   * The vault's least net balance change per mint, checked on chain. Exclusive with `ephemeralSignerBumps`; an empty
+   * list means no balance may fall.
    */
   bounds?: ReadonlyArray<BalanceBound>;
 }
 
 /**
- * Everything the chain recomputes from one {@link ExecuteOperation}. The ix is
- * `keys = [instructions_sysvar, wallet (w), fee_payer (s, w), vault (w),
- * ...remainingAccounts (w per entry)]` ({@link import('./instructions').EXECUTE_ACCOUNTS})
- * with `data`; only the fee payer is the caller's.
+ * The ix is `keys = [instructions_sysvar, wallet (w), fee_payer (s, w), vault (w), ...remainingAccounts (w per
+ * entry)]` with `data`; only the fee payer is the caller's.
  */
 export interface EncodedExecute {
-  /** What every owner signs for (`operation_hash`). */
   operationHash: Uint8Array;
   data: Uint8Array;
   wallet: PublicKey;
-  /** Vault `vaultIndex` of `wallet` — account 3. */
   vault: VaultPdaKey;
-  /** The keys tail, in the order the `index` bytes of `data` name them. */
   remainingAccounts: RemainingAccount[];
 }
 
 /**
- * Encode an Execute from one operation value, so the signed `vault_index`,
- * the ix `vault_index`, account 3, the remaining-accounts order and the bumps
- * cannot disagree — any disagreement is a transaction the chain rejects only
- * after the passkey has signed it.
+ * One operation value feeds both the signed message and the ix, so they cannot disagree; a disagreement is only
+ * rejected on chain, after signing.
  */
 export function encodeExecute(
   op: ExecuteOperation,
@@ -198,14 +120,6 @@ export function encodeExecute(
   };
 }
 
-/**
- * `inner_count(u32 LE) || encoded inner ixs` — the tail shared by Execute,
- * ExecuteWithEphemeralSigners, ExecuteBounded and SessionExecute (`parse_inner_instructions`).
- * Internal to `wire-format/`.
- *
- * Throws `RangeError` outside 1..=`MAX_INNER_INSTRUCTIONS` (64): the decoder
- * rejects more than 64 and every handler rejects an empty list.
- */
 export function encodeInnerInstructions(
   innerInstructions: ReadonlyArray<InnerInstruction>,
   remainingAccounts: ReadonlyArray<RemainingAccount>,
@@ -239,8 +153,7 @@ export function encodeInnerInstructions(
         );
       }
       accountEntries[i * 2] = idx;
-      // Shared with computeInnerHash — the hashed flags and the encoded flags
-      // must agree or the chain re-hash fails with MessageMismatch.
+      // The encoded flags must equal the hashed ones in computeInnerHash.
       accountEntries[i * 2 + 1] = accountFlags(acc);
     }
 
@@ -253,27 +166,15 @@ export function encodeInnerInstructions(
   return concatBytes(encodedParts);
 }
 
-/**
- * Entry in the de-duplicated remaining-accounts list passed to
- * {@link buildExecuteIxData}. The caller appends these to the ix `keys` tail
- * (each as `{ pubkey, isSigner: false, isWritable }`) in the same order.
- */
+/** Append to the ix keys as `{ pubkey, isSigner: false, isWritable }`, in order. */
 export interface RemainingAccount {
   pubkey: PublicKey;
   isWritable: boolean;
 }
 
 /**
- * Build the de-duplicated remaining-accounts list the on-chain handler will
- * iterate over. Order matters — the program IDs of every inner ix come
- * **first**, then accounts in first-seen order across all inner ixs.
- * `isWritable` is OR-aggregated across all references (a single writable
- * reference makes the slot writable for the whole tx).
- *
- * Returned shape feeds both `buildExecuteIxData` (to map account → index byte)
- * and the caller's `TransactionInstruction.keys` tail. Keeping the de-dup in
- * the SDK eliminates the popup ↔ matrix-contract drift risk where two
- * implementations could pick different orderings.
+ * Program ids come first, then accounts in first-seen order; `isWritable` is OR-ed across references. Order matters:
+ * `data` refers to these by index.
  */
 export function encodeRemainingAccounts(
   innerInstructions: ReadonlyArray<InnerInstruction>,
@@ -291,7 +192,6 @@ export function encodeRemainingAccounts(
     out.push({ pubkey: new PublicKey(pubkeyStr), isWritable });
   };
 
-  // Program IDs first (non-writable), then accounts.
   for (const ix of innerInstructions) visit(ix.programId, false);
   for (const ix of innerInstructions) {
     for (const acc of ix.accounts) visit(acc.pubkey, acc.isWritable);

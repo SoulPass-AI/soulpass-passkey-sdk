@@ -25,32 +25,21 @@ export class PopupManager {
   }
 
   /**
-   * Open the wallet window for one flow. Every flow shares the one named
-   * window, so opening it for a new flow navigates the previous flow's window
-   * away. `onEvicted` is how that previous flow learns it no longer holds the
-   * window: it runs once, when a later `open()` succeeds, and after it the
-   * evicted flow must not send to, listen on or close the window. A blocked
-   * `open()` evicts nobody.
+   * All flows share one named window. `onEvicted` runs once when a later `open()` takes it; the evicted flow must
+   * then not touch the window. A blocked `open()` evicts nobody.
    */
   open(path: string, onEvicted: () => void): Window {
-    // The wallet popup refuses to handshake without a pinned dApp origin — it
-    // uses this value to target postMessage replies so a malicious site can't
-    // scrape signed results by timing window.opener. Failing loud here beats
-    // a confusing "Missing ?origin parameter" in the popup later.
+    // The popup refuses to handshake without a pinned dApp origin, its postMessage target for signed results.
     const dAppOrigin =
       typeof window !== 'undefined' ? window.location.origin : ''
     if (!dAppOrigin) {
       throw new SoulPassError('NO_BROWSER', 'soulpass SDK requires a browser window.')
     }
-    // Known-broken embedded webviews can't run the passkey ceremony the popup
-    // needs — fail with guidance now, not with a dead popup later.
     const inAppHost = detectInAppBrowser()
     if (inAppHost) {
       throw new InAppBrowserError(inAppHost)
     }
-    // Losing transient user activation doesn't throw — the browser silently
-    // downgrades the popup to a tab or blocks it, which is near-impossible to
-    // debug from the dApp side. Warn at the moment the mistake happens.
+    // Losing user activation does not throw; the browser silently blocks the popup or opens a tab.
     const activation = (navigator as Navigator & {
       userActivation?: { isActive: boolean }
     }).userActivation
@@ -114,11 +103,7 @@ export class PopupManager {
     return this.popup !== null && !this.popup.closed
   }
 
-  /**
-   * Poll for a window the user closed manually. Closing emits no event to the
-   * opener, so polling is the only signal; lives here because `popup` is the
-   * private handle being watched. Returns a disposer.
-   */
+  /** Closing a window emits no event to the opener, so poll. */
   watchClosed(onClosed: () => void, intervalMs = 500): () => void {
     const watchdog = setInterval(() => {
       if (!this.isOpen) onClosed()

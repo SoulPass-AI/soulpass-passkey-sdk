@@ -23,19 +23,15 @@ import type {
 } from '../types'
 import { asStatePdaKey } from '../types'
 
-//
-// Re-exported from core (they no longer need `PublicKey`): pass any base58
-// PDA that enters from an untrusted source through one of these before it
-// gets the brand.
+// Pass any PDA from an untrusted source through one of these.
 export { validateVaultPda, validateStatePda } from '../types'
 
 export const SoulPassWalletName = 'SoulPass' as WalletName<'SoulPass'>
 
-/** Two public addresses; `restoreSession` validates what comes back. */
 type Connected = PopupConnectSuccessMessage['payload']
 const CONNECTION_KEY = 'soulpass:adapter-connection'
 
-// Storage can be blocked or absent: the connection then lasts for this page only.
+// Storage can be blocked: the connection then lasts for this page only.
 function readConnection(): Connected | null {
   try {
     return JSON.parse(localStorage.getItem(CONNECTION_KEY) ?? 'null') as Connected | null
@@ -47,13 +43,13 @@ function readConnection(): Connected | null {
 function writeConnection({ publicKey, walletAddress, accountAddress }: Connected): void {
   try {
     localStorage.setItem(CONNECTION_KEY, JSON.stringify({ publicKey, walletAddress, accountAddress }))
-  } catch { /* see above */ }
+  } catch { }
 }
 
 function clearConnection(): void {
   try {
     localStorage.removeItem(CONNECTION_KEY)
-  } catch { /* see above */ }
+  } catch { }
 }
 
 export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
@@ -61,10 +57,7 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
   url = 'https://soulpass.ai'
   icon = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMy4yNzI3MjcyNzI3MjcyNzMgMjMuMjcyNzI3MjcyNzI3MjczIiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiIHJvbGU9ImltZyIgYXJpYS1sYWJlbD0ic291bHBhc3MiPjxyZWN0IHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiIGZpbGw9IiMxQzFCMUEiLz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzLjYzNjM2MzYzNjM2MzYzNjcgMy4xMzYzNjM2MzYzNjM2MzY3KSI+PHBhdGggZmlsbD0iI0ZGN0VCNiIgZD0iTTEwIDBoMXYxaC0xek05IDFoMnYxaC0yek04IDJoM3YxaC0zek03IDNoNHYxaC00ek02IDRoNXYxaC01ek0xIDVoMXYxaC0xek01IDVoN3YxaC03ek0xMyA1aDF2MWgtMXpNMSA2aDJ2MWgtMnpNNCA2aDN2MWgtM3pNOSA2aDV2MWgtNXpNMSA3aDV2MWgtNXpNMTAgN2g1djFoLTV6TTEgOGgzdjFoLTN6TTEyIDhoM3YxaC0zek0xIDloMnYxaC0yek0xMyA5aDJ2MWgtMnpNMSAxMGgydjFoLTJ6TTEzIDEwaDJ2MWgtMnpNMSAxMWgydjFoLTJ6TTEzIDExaDJ2MWgtMnpNMSAxMmgydjFoLTJ6TTEzIDEyaDJ2MWgtMnpNMSAxM2gydjFoLTJ6TTEzIDEzaDJ2MWgtMnpNMiAxNGgydjFoLTJ6TTEyIDE0aDJ2MWgtMnpNMyAxNWgzdjFoLTN6TTEwIDE1aDN2MWgtM3pNNSAxNmg2djFoLTZ6Ii8+PHBhdGggZmlsbD0iI0ZGRTRGMCIgZD0iTTcgNmgydjFoLTJ6TTYgN2g0djFoLTR6TTQgOGg4djFoLTh6TTMgOWgxdjFoLTF6TTYgOWg0djFoLTR6TTEyIDloMXYxaC0xek0zIDEwaDF2MWgtMXpNNiAxMGg0djFoLTR6TTEyIDEwaDF2MWgtMXpNMyAxMWgxMHYxaC0xMHpNMyAxMmg0djFoLTR6TTkgMTJoNHYxaC00ek0zIDEzaDR2MWgtNHpNOSAxM2g0djFoLTR6TTQgMTRoOHYxaC04ek02IDE1aDR2MWgtNHoiLz48cGF0aCBmaWxsPSIjMUMxQjFBIiBkPSJNNCA5aDJ2MWgtMnpNMTAgOWgydjFoLTJ6TTQgMTBoMnYxaC0yek0xMCAxMGgydjFoLTJ6TTcgMTJoMnYxaC0yek03IDEzaDJ2MWgtMnoiLz48cGF0aCBmaWxsPSIjRkZFNEYwIiBkPSJNMTMgMmgxdjFoLTF6Ii8+PC9nPjwvc3ZnPg==' as const
 
-  /**
-   * dApps may hand legacy, v0 or v1 transactions; each is rewrapped as the v1
-   * draft the wallet's Execute carries ({@link normalizeDappTransaction}).
-   */
+  /** Legacy, v0 and v1 inputs are all rewrapped as a v1 draft. */
   readonly supportedTransactionVersions: ReadonlySet<'legacy' | 0 | 1> = new Set(['legacy', 0, 1] as const)
 
   private wallet: SoulPassWallet
@@ -84,29 +77,15 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
     })
   }
 
-  /**
-   * Open the sign popup synchronously inside a click handler so the dApp can
-   * preserve transient user activation while async tx-build is still pending.
-   * The returned session's `.send(serializedTx)` posts the bytes to the popup
-   * once they're ready. See `SoulPassWallet.beginSignTransaction` for the
-   * timing rules — this is just a passthrough so dApp code that holds the
-   * adapter instance doesn't need a reference to the inner wallet.
-   */
+  /** Passthrough; same user-gesture rule as `SoulPassWallet.beginSignTransaction`. */
   beginSignTransaction(): SignTransactionSession {
     return this.wallet.beginSignTransaction()
   }
 
-  /** Same gesture-preserving two-phase contract as `beginSignTransaction`, for
-   * message signing. */
   beginSignMessage(): SignMessageSession {
     return this.wallet.beginSignMessage()
   }
 
-  /**
-   * Batch counterpart of `beginSignTransaction` — opens the popup once and
-   * handles N consecutive signs in the same window. See
-   * `SoulPassWallet.beginBatchSignTransaction` for timing rules and contract.
-   */
   beginBatchSignTransaction(): BatchSignTransactionSession {
     return this.wallet.beginBatchSignTransaction()
   }
@@ -116,12 +95,8 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
   }
 
   /**
-   * MachineWallet state PDA (NOT the vault PDA the wallet-adapter reports
-   * as `publicKey`). The protocol seed for `deriveEphemeralSigners` and
-   * `predictNextExecuteNonce`; passing `publicKey` / `walletAddress` (which
-   * are both the vault PDA) into those silently breaks disc=16 Execute.
-   *
-   * Null until `connect()` or `autoConnect()` connects.
+   * MachineWallet state PDA, not `publicKey` (the vault); it is what `deriveEphemeralSigners` and
+   * `predictNextExecuteNonce` take. Null until connected.
    */
   get accountAddress(): StatePdaKey | null {
     return this._accountAddress
@@ -150,11 +125,7 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
     }
   }
 
-  /**
-   * Reconnect the wallet this page last connected, from its stored addresses.
-   * Never opens the popup: with nothing stored it stays disconnected, like an
-   * extension wallet that no longer trusts the site.
-   */
+  /** Restores the last connection from stored addresses; never opens the popup. */
   async autoConnect(): Promise<void> {
     const saved = readConnection()
     if (this.connected || saved === null) return
@@ -177,12 +148,7 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
     this.emit('connect', this._publicKey)
   }
 
-  /**
-   * SoulPass signs + submits in a single WebAuthn-bound step. There is no
-   * "pre-signed tx" to hand back to the dApp — attempting to return one would
-   * lose the Execute wrapper and the passkey signature beside it. dApps should
-   * use sendTransaction.
-   */
+  /** Always throws: SoulPass signs and submits in one step, so use `sendTransaction`. */
   async signTransaction<T extends Transaction | VersionedTransaction>(_transaction: T): Promise<T> {
     throw new WalletSignTransactionError(
       'soulpass does not expose signTransaction — use sendTransaction (one-step sign+submit).',
@@ -194,8 +160,7 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
     connection: Connection,
     _options?: SendOptions,
   ): Promise<TransactionSignature> {
-    // V0 lookups resolve through `connection`; the dApp's compute budget is
-    // dropped (the wallet simulates and sets it) and its heap request kept.
+    // The dApp's compute budget is dropped except its heap request.
     let tx: SolanaTransaction
     try {
       tx = await normalizeDappTransaction(transaction, connection, this._publicKey ? { payerKey: this._publicKey } : {})
@@ -205,7 +170,7 @@ export class SoulPassWalletAdapter extends BaseMessageSignerWalletAdapter {
     return this.wallet.signAndSendTransaction(tx.serialize())
   }
 
-  /** Self-contained signature bytes, not a 64-byte Ed25519 one: check them with `verifySignedMessage`. */
+  /** Returns self-contained signature bytes, not a 64-byte Ed25519 one: check them with `verifySignedMessage`. */
   async signMessage(message: Uint8Array): Promise<Uint8Array> {
     return this.wallet.signMessage(message)
   }

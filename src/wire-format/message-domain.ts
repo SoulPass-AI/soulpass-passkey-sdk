@@ -1,40 +1,15 @@
-/**
- * SoulPass signed-message domain separation — the cross-device contract for
- * "sign this arbitrary message" flows. Any byte-level drift here breaks every
- * dApp verifier. TS-only today: no Swift or Rust counterpart exists (tracked
- * in the ARCHITECTURE.md contract table); `tests/fixtures/message-domain-vectors.json`
- * is the byte contract the web wallet popup pins.
- */
+/** Domain separation for `signMessage`; any byte drift breaks every dApp verifier. */
 
 import { concatBytes, u32LE } from './_bytes';
 
-/**
- * Namespace bytes for SoulPass message signing. The "\x19" leading byte is
- * borrowed from EIP-191 — it is not a valid starting byte for any other
- * Solana or Ethereum signing scheme we know of, which makes the resulting
- * preimage provably distinct. "v2" marks the origin-bound layout: the
- * unbound one (`\x19SoulPass Signed Message:\n || u32(len) || message`) is
- * gone, and a preimage that starts with this string can only be the one below.
- */
+/** The leading 0x19 (from EIP-191) starts no other Solana or Ethereum signing preimage. */
 export const MESSAGE_DOMAIN = new TextEncoder().encode(
   '\x19SoulPass Signed Message v2:\n',
 );
 
 /**
- * Build the bytes the wallet's ML-DSA-44 key signs:
- *   MESSAGE_DOMAIN || u32_le(len(origin)) || origin || u32_le(len(message)) || message
- *
- * `origin` is the requesting page's serialized origin (`https://app.example`,
- * `http://localhost:3000`) as the browser attests it — the wallet takes it
- * from the opener's `event.origin`, never from anything the dApp says about
- * itself. Binding it makes a signature one site obtained useless to another.
- *
- * Both lengths sit inside the preimage so no (origin, message) pair aliases
- * another: without them `origin || message` could be re-split at any byte.
- *
- * Throws `TypeError` when `origin` is not a canonical serialized origin (a
- * trailing slash, a path, upper case, a default port, or the opaque `null`):
- * a verifier passing a near-miss would otherwise get a silent `false`.
+ * `MESSAGE_DOMAIN || u32_le(len(origin)) || origin || u32_le(len(message)) || message`. `origin` must be the
+ * browser-attested `event.origin`; throws `TypeError` if it is not a canonical serialized origin.
  */
 export function domainSeparate(origin: string, message: Uint8Array): Uint8Array {
   assertSerializedOrigin(origin);

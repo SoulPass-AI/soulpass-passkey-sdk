@@ -1,17 +1,3 @@
-/**
- * Off-chain reader for the MachineWallet account (`'W'` tag, 153-byte header).
- *
- * Lives here (not in `ephemeral-signers.ts`) because the byte layout is an
- * on-chain implementation detail of `machine-wallet`, while ephemeral-signer
- * derivation is the public Squads-v4-style protocol layered on top.
- *
- * **Why the dApp doesn't read the account directly:** the byte offsets and
- * the "missing account ⇒ default 0n" contract (documented below) are both
- * on-chain invariants that change with `state.rs`. Routing through this
- * module makes a layout change a single-PR rollout — bump the SDK, every
- * consumer follows on `npm update`.
- */
-
 import type { Connection } from '@solana/web3.js'
 import { MACHINE_WALLET_PROGRAM_ADDRESS } from './protocol'
 import type { StatePda, StatePdaKey } from './types'
@@ -27,30 +13,7 @@ import { readKnownSlot, SigScheme, type WalletAuthoritySlot } from './wire-forma
 export { SigScheme } from './wire-format/authority-slot'
 export type { SigSchemeValue, WalletAuthoritySlot } from './wire-format/authority-slot'
 
-/**
- * `MachineWallet` header offsets (`state.rs`), all integers LE:
- *
- * | offset | field              | type          |
- * |--------|--------------------|---------------|
- * | 0      | tag                | u8 (= 'W')    |
- * | 1      | bump               | u8            |
- * | 2      | wallet_id          | [u8; 32]      |
- * | 34     | threshold          | u8            |
- * | 35     | authority_count    | u8            |
- * | 36     | nonce              | u64           |
- * | 44     | creation_slot      | u64           |
- * | 52     | root               | AuthoritySlot |
- * | 86     | authority_epoch    | u64           |
- * | 94     | pending_root       | AuthoritySlot |
- * | 128    | recovery_eta       | u64           |
- * | 136    | recovery_threshold | u8            |
- * | 137    | session_nonce      | u64           |
- * | 145    | governance_nonce   | u64           |
- * | 153    | authorities        | [AuthoritySlot; N] |
- *
- * The wallet stores no vault: vault `i` is the PDA
- * `[VAULT_SEED, wallet, i as u16 LE]` ({@link import('./wire-format/pda').deriveVaultPda}).
- */
+/** `MachineWallet` header offsets; integers are LE. */
 const OFFSET = {
   TAG: 0,
   BUMP: 1,
@@ -68,10 +31,8 @@ const OFFSET = {
   GOVERNANCE_NONCE: 145,
 } as const
 
-/** `AuthoritySlot::EMPTY.sig_scheme`: the pending-root slot when no recovery is pending. */
 const EMPTY_SLOT_SCHEME = 0xff
 
-/** Exact account length of a wallet with `authorityCount` slots (`MachineWallet::account_size`). */
 export function walletAccountSize(authorityCount: number): number {
   if (!Number.isInteger(authorityCount) || authorityCount < 0 || authorityCount > MAX_AUTHORITIES) {
     throw new RangeError(`walletAccountSize: authorityCount must be 0..=${MAX_AUTHORITIES}, got ${authorityCount}`)
@@ -79,56 +40,27 @@ export function walletAccountSize(authorityCount: number): number {
   return WALLET_HEADER_SIZE + authorityCount * AUTHORITY_SLOT_SIZE
 }
 
-/** Decoded MachineWallet account. Returned by {@link parseWalletState}. */
 export interface MachineWalletState {
   bump: number
-  /** 32 bytes: keccak256 of the creating authority's pubkey; the wallet PDA seed. */
   walletId: Uint8Array
   threshold: number
   authorityCount: number
-  /**
-   * Funds nonce N: bound by Execute, OwnerCloseSession, AdvanceNonce and
-   * CreateSession; consumed by each. A created session's generation is the
-   * post-increment N.
-   */
   nonce: bigint
-  /** Session nonce S: bound by BumpEpoch (consumed) and CreateSession (not consumed). */
   sessionNonce: bigint
-  /**
-   * Governance nonce G: bound by RotateRoot, Propose/Cancel/ExecuteRecovery,
-   * AddAuthority (approval and PoP), RemoveAuthority, SetThreshold,
-   * SetRecoveryThreshold and CloseWallet.
-   */
   governanceNonce: bigint
   creationSlot: bigint
-  /**
-   * The root authority: alone may remove authorities, change the threshold,
-   * close the wallet and rotate the root. Always one of `authorities`.
-   */
+  /** The root: alone may remove authorities, change the threshold, close the wallet and rotate the root. */
   root: WalletAuthoritySlot
-  /**
-   * Bumped whenever the trust basis of existing sessions changes (an authority
-   * removed, the root moved, the threshold changed, BumpEpoch). A session is
-   * live only while its recorded epoch equals this.
-   */
   authorityEpoch: bigint
-  /** The authority a pending recovery hands the root to; `null` when none is pending. */
   pendingRoot: WalletAuthoritySlot | null
-  /** First slot `ExecuteRecovery` is accepted; always `0n` when `pendingRoot` is `null`. */
+  /** First slot `ExecuteRecovery` is accepted; `0n` when `pendingRoot` is `null`. */
   recoveryEta: bigint
   /** Signatures `ProposeRecovery` needs; 0 = the spending `threshold`. */
   recoveryThreshold: number
-  /** Every authority slot, in on-chain order. */
   authorities: WalletAuthoritySlot[]
 }
 
-/**
- * Distinct class so lazy-deploy callers can `instanceof`-match on it without
- * resorting to error-message string sniffing. "Wallet PDA has no on-chain
- * account yet" is a recoverable state (popup will lazy-create on first sign);
- * a generic Error from {@link parseWalletState} (wrong tag, truncated body) is
- * not.
- */
+/** The wallet has no account yet; recoverable, since the popup creates it on first sign. */
 export class WalletNotDeployedError extends Error {
   constructor(public readonly walletAddress: StatePda) {
     super(`MachineWallet not found: ${walletAddress}`)
@@ -139,34 +71,12 @@ export class WalletNotDeployedError extends Error {
 const slotEqual = (a: WalletAuthoritySlot, b: WalletAuthoritySlot): boolean =>
   a.sigScheme === b.sigScheme && bytesEqual(a.pubkey, b.pubkey)
 
-/**
- * `AuthoritySlot::is_valid`: an Ed25519 key needs a zero pad byte and a non-zero key; any hash and bump of an ML-DSA-44
- * slot are well formed. A format check only, as on chain.
- */
 function isValidAuthorityKey({ sigScheme, pubkey }: WalletAuthoritySlot): boolean {
   if (sigScheme === SigScheme.MlDsa44) return true
   return pubkey[32] === 0 && !isAllZero(pubkey.subarray(0, 32))
 }
 
-/**
- * Parse a raw account body into a typed {@link MachineWalletState}. Mirrors
- * `state.rs::MachineWallet::deserialize` (the validating path) and rejects
- * everything it rejects:
- *
- * - byte 0 is not `'W'` (`Unsupported MachineWallet account tag <n>`) — a
- *   session, a retired layout or a foreign account never decodes as a wallet;
- * - `threshold` / `authority_count` outside `1 ≤ threshold ≤ count ≤ 16`;
- * - a length other than exactly {@link walletAccountSize}`(count)`;
- * - an unknown `sig_scheme` or a malformed key in any authority slot;
- * - a root with an unknown scheme or one that is not an authority;
- * - a pending root that is neither the canonical empty encoding (`0xFF ‖ 33×0`,
- *   which requires eta 0) nor a known-scheme slot (any eta, as on chain);
- * - `recovery_threshold > authority_count`.
- *
- * All are unrecoverable — distinct from "account doesn't exist yet", which the
- * caller detects (typically `getAccountInfo` returned null, then
- * {@link WalletNotDeployedError}).
- */
+/** Rejects whatever the program rejects, by throwing. A missing account is for the caller to detect. */
 export function parseWalletState(data: Uint8Array): MachineWalletState {
   if (data.length < WALLET_HEADER_SIZE) {
     throw new Error(`MachineWallet account too small: ${data.length} < ${WALLET_HEADER_SIZE}`)
@@ -185,8 +95,7 @@ export function parseWalletState(data: Uint8Array): MachineWalletState {
     throw new Error(`Invalid threshold: ${threshold} (expected 1..=${authorityCount})`)
   }
 
-  // Exact length: `CreateWallet` / realloc always size the account to
-  // `account_size(count)`, so a stale tail slot can never shadow a live one.
+  // Exact length, so a stale tail slot can never shadow a live one.
   const expected = walletAccountSize(authorityCount)
   if (data.length !== expected) {
     const what = data.length < expected ? 'too small' : 'has trailing bytes'
@@ -248,35 +157,25 @@ export function parseWalletState(data: Uint8Array): MachineWalletState {
   }
 }
 
-/** True iff `slot` (scheme AND pubkey) is the wallet's root. */
 export function isRoot(state: Pick<MachineWalletState, 'root'>, slot: WalletAuthoritySlot): boolean {
   return slotEqual(state.root, slot)
 }
 
-/** Index of `slot` (scheme AND pubkey) among the wallet's authorities, or -1. */
 export function findAuthority(state: Pick<MachineWalletState, 'authorities'>, slot: WalletAuthoritySlot): number {
   return state.authorities.findIndex((a) => slotEqual(a, slot))
 }
 
 /**
- * Fetch + parse helper. Throws {@link WalletNotDeployedError} when the
- * account doesn't exist (recoverable — the popup lazy-creates on first sign)
- * and re-throws any parse failure verbatim (unrecoverable from this layer).
- *
- * The account must be owned by the MachineWallet program: only the program
- * writes a wallet's bytes, so only then do they say who its authorities are.
- * An address that is not a wallet PDA (it may come from restored, untrusted
- * state) can hold the same layout under another program, written by anyone.
+ * Throws {@link WalletNotDeployedError} when the account does not exist. It must be owned by the MachineWallet
+ * program: any other program can write the same layout under any contents.
  */
 export async function getWalletState(
   connection: Connection,
   walletAddress: StatePdaKey,
 ): Promise<MachineWalletState> {
   const account = await connection.getAccountInfo(walletAddress, 'confirmed')
-  // Anyone can send lamports to an undeployed PDA: it then exists, system-owned, with no
-  // data. That is still "not deployed" (the program's init path accepts a pre-funded PDA).
+  // Anyone can send lamports to an undeployed PDA; with no data it is still not deployed.
   if (!account || !account.data || account.data.length === 0) {
-    // A PublicKey is already a valid 32-byte key; only the brand is added.
     throw new WalletNotDeployedError(walletAddress.toBase58() as StatePda)
   }
   if (account.owner.toBase58() !== MACHINE_WALLET_PROGRAM_ADDRESS) {
@@ -288,42 +187,8 @@ export async function getWalletState(
 }
 
 /**
- * Returns the `wallet.nonce` value the next `MachineWallet::Execute` will
- * observe — `0n` if the wallet hasn't been deployed yet on this cluster.
- *
- * Why `0n` is the correct fallback for an undeployed wallet
- * --------------------------------------------------------
- * The soulpass.ai popup lazy-deploys the MachineWallet PDA when it sees a sign
- * request against a missing account:
- * it submits `CreateWallet` (which initialises `nonce = 0`) and then the
- * dApp's `Execute` in two ordered txs — they can't be bundled because
- * `Execute`'s `operation_hash` is bound to `creation_slot`, which is only
- * fixed once `CreateWallet` lands on chain (see
- * `machine-wallet/program/src/processor/create_wallet.rs` and
- * `processor/execute.rs`).
- *
- * The dApp doesn't see those two txs — from its perspective it hands one
- * `Execute` (with inner ixs) to the popup and gets back a signature.
- * `nonce` only increments **inside** `Execute`, so when the chain reads
- * `wallet.nonce` to verify ephemeral-signer PDAs against the dApp-supplied
- * `ephemeralSignerBumps`, it reads `0`. Deriving ephemeral PDAs with
- * `walletNonce: 0n` therefore yields the same PDAs `invoke_signed` will
- * produce — signer privilege grants line up, no `MessageMismatch`.
- *
- * Why this isn't a "may break later" hack
- * ---------------------------------------
- * The on-chain `CreateWallet` initialiser writes `nonce = 0` unconditionally.
- * The popup's lazy-deploy choreography is the SDK ↔ popup contract: changing
- * it on either side requires a coordinated rollout, of which this function is
- * the dApp-facing surface. A layout that started elsewhere would carry a new
- * account tag, which {@link parseWalletState} would reject.
- *
- * Throws
- * ------
- * Re-throws {@link getWalletState}'s refusal of an account another program
- * owns, and any {@link parseWalletState} failure (wrong tag, truncated body,
- * unknown sig_scheme) verbatim — those are real format incompatibilities
- * distinct from the recoverable "not deployed yet" case.
+ * The nonce the next `Execute` will see; `0n` for an undeployed wallet, because `CreateWallet` initialises it to 0.
+ * Other parse and ownership failures throw.
  */
 export async function predictNextExecuteNonce(
   connection: Connection,
