@@ -4,9 +4,10 @@
  */
 
 import { MachineWalletDisc } from './disc';
-import { MAX_ALLOWED_PROGRAMS, MAX_BALANCE_BOUNDS, MAX_CASH_MINTS, MAX_EPHEMERAL_SIGNERS, MAX_INNER_INSTRUCTIONS } from './constants';
+import { AUTHORITY_SLOT_SIZE, MAX_ALLOWED_PROGRAMS, MAX_BALANCE_BOUNDS, MAX_CASH_MINTS, MAX_EPHEMERAL_SIGNERS, MAX_INNER_INSTRUCTIONS } from './constants';
 import { validateBalanceBounds, type BalanceBound } from './balance-bounds';
 import { FLAG_EPHEMERAL_SIGNER, FLAG_WRITABLE } from './inner-hash';
+import { readKnownSlot, type WalletAuthoritySlot } from './authority-slot';
 import type { CashMintPolicy, SessionParams } from './session';
 
 /** `index` points into the ix's remaining accounts (`accounts[4..]`). */
@@ -165,12 +166,12 @@ export function decodeSessionExecuteIxData(data: Uint8Array): DecodedSessionExec
 }
 
 /** Applies the decoder's checks only; the handler's field checks are `validateSessionParams`. */
-export function decodeCreateSessionIxData(data: Uint8Array): SessionParams & { maxSlot: bigint } {
+export function decodeCreateSessionIxData(data: Uint8Array): SessionParams & { maxSlot: bigint; sessionKey: WalletAuthoritySlot } {
   const label = 'CreateSession';
   const r = new Reader(data, label);
   readDisc(r, label, [MachineWalletDisc.CreateSession]);
   const maxSlot = r.u64();
-  const sessionAuthority = r.bytes(32);
+  const sessionKey = readKnownSlot(r.bytes(AUTHORITY_SLOT_SIZE), 0, 'session key');
   const expirySlot = r.u64();
   const vaultIndex = r.u16();
   const programCount = r.u8();
@@ -193,5 +194,5 @@ export function decodeCreateSessionIxData(data: Uint8Array): SessionParams & { m
     lifetimeCap: r.u64(),
   }));
   r.finish();
-  return { maxSlot, sessionAuthority, expirySlot, vaultIndex, allowedPrograms, mandateHash, creator, flags, cash };
+  return { maxSlot, sessionKey, expirySlot, vaultIndex, allowedPrograms, mandateHash, creator, flags, cash };
 }

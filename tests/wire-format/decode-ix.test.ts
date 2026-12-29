@@ -142,9 +142,9 @@ describe('decodeCreateSessionIxData', () => {
     expect(hex(buildCreateSessionIxData(d))).toBe(hex(data))
   })
 
-  const params: SessionParams & { maxSlot: bigint } = {
+  const params: Parameters<typeof buildCreateSessionIxData>[0] = {
     maxSlot: 10n,
-    sessionAuthority: new Uint8Array(32).fill(7),
+    sessionKey: { sigScheme: 3, pubkey: new Uint8Array(33).fill(7) },
     expirySlot: 500n,
     vaultIndex: 2,
     allowedPrograms: [new Uint8Array(32).fill(9)],
@@ -159,7 +159,7 @@ describe('decodeCreateSessionIxData', () => {
     expect(decodeCreateSessionIxData(data)).toEqual(params)
   })
 
-  const COUNT = 1 + 8 + 32 + 8 + 2
+  const COUNT = 1 + 8 + 34 + 8 + 2
   const withByte = (at: number, v: number) => Uint8Array.from(data, (b, i) => (i === at ? v : b))
   it.each<[string, Uint8Array]>([
     ['zero programs', withByte(COUNT, 0)],
@@ -169,5 +169,9 @@ describe('decodeCreateSessionIxData', () => {
     ['trailing bytes', Uint8Array.of(...data, 0)],
   ])('rejects %s', (_name, bad) => {
     expect(() => decodeCreateSessionIxData(bad)).toThrow(/^CreateSession: /)
+  })
+
+  it.each([0, 1, 2])('rejects a session key of scheme %i', (scheme) => {
+    expect(() => decodeCreateSessionIxData(withByte(9, scheme))).toThrow(`Unknown session key sig_scheme byte: ${scheme}`)
   })
 })

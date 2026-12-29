@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** The `session_data_kat.json` and `layout_kat.json` fixtures are verbatim copies of the program's vectors. */
 
 import { readFileSync } from 'node:fs'
@@ -5,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { keccak_256 } from '@noble/hashes/sha3'
+import { PublicKey, SystemProgram } from '@solana/web3.js'
 import { bytesToHex as hex, hexToBytes } from '@noble/hashes/utils'
 import {
   CASH_MINT_POLICY_WIRE_LEN,
@@ -15,6 +17,7 @@ import {
   type CashMintPolicy,
   type SessionParams,
 } from '../../src/wire-format/session'
+import type { WalletAuthoritySlot } from '../../src/wire-format/authority-slot'
 import { MAIN_VAULT_INDEX, NATIVE_SOL_MINT } from '../../src/wire-format/constants'
 
 const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), '../fixtures')
@@ -77,7 +80,7 @@ describe('hashSessionData against session_data_kat.json', () => {
   it.each(sessionKat.vectors.map((v) => [v.name, v] as const))('%s', (_name, v) => {
     const cash = v.inputs.cash_wire_hex.map(decodeCashMintPolicy)
     cash.forEach((c, i) => expect(hex(encodeCashMintPolicy(c))).toBe(v.inputs.cash_wire_hex[i]))
-    const params: SessionParams = {
+    const params: SessionParams & { sessionAuthority: Uint8Array } = {
       sessionAuthority: hexToBytes(v.inputs.session_authority_hex),
       expirySlot: u64(v.inputs.expiry_slot_le_hex),
       vaultIndex: u16(v.inputs.vault_index_le_hex),
@@ -94,7 +97,7 @@ describe('hashSessionData against session_data_kat.json', () => {
   })
 })
 
-function paramsFromLayout(v: LayoutVector): { maxSlot: bigint; params: SessionParams } {
+function paramsFromLayout(v: LayoutVector): { maxSlot: bigint; sessionKey: WalletAuthoritySlot; params: SessionParams } {
   const f = (name: string): string => {
     const field = v.fields.find((x) => x.name === name)
     if (!field) throw new Error(`layout vector ${v.name} has no field ${name}`)
@@ -104,10 +107,11 @@ function paramsFromLayout(v: LayoutVector): { maxSlot: bigint; params: SessionPa
   const cashCount = byte(f('cash_count'))
   const cashNames = v.fields.map((x) => x.name).filter((n) => n.startsWith('cash_') && n !== 'cash_count')
   expect(cashNames).toHaveLength(cashCount)
+  const slot = hexToBytes(f('session_key'))
   return {
     maxSlot: u64(f('max_slot_le')),
+    sessionKey: { sigScheme: slot[0] as WalletAuthoritySlot['sigScheme'], pubkey: slot.slice(1) },
     params: {
-      sessionAuthority: hexToBytes(f('session_authority')),
       expirySlot: u64(f('expiry_slot_le')),
       vaultIndex: u16(f('vault_index_le')),
       allowedPrograms: Array.from({ length: count }, (_, i) => hexToBytes(f(`program_${i}`))),
@@ -122,16 +126,20 @@ function paramsFromLayout(v: LayoutVector): { maxSlot: bigint; params: SessionPa
 describe('buildCreateSessionIxData against layout_kat.json', () => {
   const v = layoutKat.vectors.find((x) => x.name === 'ix_create_session_disc4')!
 
-  it('ix_create_session_disc4 is byte-identical (376 B)', () => {
+  it('ix_create_session_disc4 is byte-identical (378 B)', () => {
     expect(v).toBeDefined()
-    const { maxSlot, params } = paramsFromLayout(v)
-    const data = buildCreateSessionIxData({ maxSlot, ...params })
-    expect(data).toHaveLength(376)
+    const { maxSlot, sessionKey, params } = paramsFromLayout(v)
+    const data = buildCreateSessionIxData({ maxSlot, sessionKey, ...params })
+    expect(data).toHaveLength(378)
     expect(params.vaultIndex).toBe(3)
     expect(data).toHaveLength(v.length)
     expect(data[0]).toBe(4)
     expect(hex(data)).toBe(v.bytes_hex)
-    expect(hex(keccak_256(data.slice(9)))).toBe(hex(hashSessionData(params)))
+    const authority = PublicKey.createProgramAddressSync(
+      [new TextEncoder().encode('typed-signer'), Uint8Array.of(1), sessionKey.pubkey.slice(0, 32), sessionKey.pubkey.slice(32)],
+      SystemProgram.programId,
+    ).toBytes()
+    expect(hex(hashSessionData({ ...params, sessionAuthority: authority }))).toBe(hex(keccak_256(Uint8Array.from([...authority, ...data.slice(43)]))))
   })
 })
 
@@ -144,8 +152,9 @@ describe('sessionParamsValidation', () => {
     lifetimeCap: 5_000_000n,
   }
   const usdc: CashMintPolicy = { ...sol, mint: new Uint8Array(32).fill(0xc0) }
+  const sessionKey: WalletAuthoritySlot = { sigScheme: 3, pubkey: new Uint8Array(33).fill(0x11) }
+  const sessionAuthority = new Uint8Array(32).fill(0x11)
   const base: SessionParams = {
-    sessionAuthority: new Uint8Array(32).fill(0x11),
     expirySlot: 500_000n,
     vaultIndex: MAIN_VAULT_INDEX,
     allowedPrograms: [new Uint8Array(32).fill(0x51)],
@@ -157,8 +166,8 @@ describe('sessionParamsValidation', () => {
   const expectChainError = (p: SessionParams, name: string) => {
     const startsWithName = new RegExp(`^${name.replace(/[()]/g, '\\$&')}`)
     expect(() => validateSessionParams(p)).toThrow(startsWithName)
-    expect(() => hashSessionData(p)).toThrow(startsWithName)
-    expect(() => buildCreateSessionIxData({ maxSlot: 1n, ...p })).toThrow(startsWithName)
+    expect(() => hashSessionData({ ...p, sessionAuthority })).toThrow(startsWithName)
+    expect(() => buildCreateSessionIxData({ maxSlot: 1n, sessionKey, ...p })).toThrow(startsWithName)
   }
 
   it('accepts a well-formed budget (flags 0 and 1)', () => {
@@ -203,16 +212,13 @@ describe('sessionParamsValidation', () => {
     expectChainError({ ...base, allowedPrograms: [] }, 'TooManyAllowedPrograms')
   })
 
-  it('duplicate program / zero session authority → InvalidSessionData', () => {
+  it('duplicate program → InvalidSessionData', () => {
     expectChainError({ ...base, allowedPrograms: [base.allowedPrograms[0]!, base.allowedPrograms[0]!] }, 'InvalidSessionData(allowedPrograms)')
-    expectChainError({ ...base, sessionAuthority: new Uint8Array(32) }, 'InvalidSessionData(sessionAuthority)')
   })
 
   it('reports the fault the chain would when several are present (decoder counts first)', () => {
-    const zeroAuthority = new Uint8Array(32)
-    expectChainError({ ...base, sessionAuthority: zeroAuthority, allowedPrograms: [] }, 'TooManyAllowedPrograms')
     const sixCash = [sol, ...Array.from({ length: 5 }, (_, i) => ({ ...sol, mint: new Uint8Array(32).fill(0xc0 + i) }))]
-    expectChainError({ ...base, sessionAuthority: zeroAuthority, cash: sixCash }, 'TooManyCashMints')
+    expectChainError({ ...base, flags: 2, cash: sixCash }, 'TooManyCashMints')
     expectChainError({ ...base, allowedPrograms: [], cash: sixCash }, 'TooManyAllowedPrograms')
   })
 
@@ -220,12 +226,14 @@ describe('sessionParamsValidation', () => {
     for (const vaultIndex of [-1, 0x10000, 0.5]) {
       expect(() => validateSessionParams({ ...base, vaultIndex })).toThrow(/vaultIndex must be a u16/)
     }
-    expect(hex(hashSessionData({ ...base, vaultIndex: 1 }))).not.toBe(hex(hashSessionData(base)))
+    expect(hex(hashSessionData({ ...base, sessionAuthority, vaultIndex: 1 }))).not.toBe(hex(hashSessionData({ ...base, sessionAuthority })))
   })
 
   it('wrong-width fields throw RangeError', () => {
-    expect(() => hashSessionData({ ...base, creator: { sigScheme: 3, pubkey: new Uint8Array(32) } })).toThrow(RangeError)
-    expect(() => hashSessionData({ ...base, cash: [{ ...sol, mint: new Uint8Array(31) }] })).toThrow(RangeError)
-    expect(() => hashSessionData({ ...base, mandateHash: new Uint8Array(31) })).toThrow(RangeError)
+    expect(() => hashSessionData({ ...base, sessionAuthority, creator: { sigScheme: 3, pubkey: new Uint8Array(32) } })).toThrow(RangeError)
+    expect(() => hashSessionData({ ...base, sessionAuthority, cash: [{ ...sol, mint: new Uint8Array(31) }] })).toThrow(RangeError)
+    expect(() => hashSessionData({ ...base, sessionAuthority, mandateHash: new Uint8Array(31) })).toThrow(RangeError)
+    expect(() => hashSessionData({ ...base, sessionAuthority: new Uint8Array(31) })).toThrow(RangeError)
+    expect(() => buildCreateSessionIxData({ ...base, maxSlot: 1n, sessionKey: { sigScheme: 3, pubkey: new Uint8Array(32) } })).toThrow(RangeError)
   })
 })

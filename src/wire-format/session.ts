@@ -4,7 +4,8 @@
  */
 
 import { keccak_256 } from '@noble/hashes/sha3';
-import { bytesEqual, concatBytes, isAllZero, requireByte, requireLength, u16LE, u64LE } from './_bytes';
+import { bytesEqual, concatBytes, requireByte, requireLength, u16LE, u64LE } from './_bytes';
+import type { WalletAuthoritySlot } from './authority-slot';
 import { MAX_ALLOWED_PROGRAMS, MAX_CASH_MINTS, SESSION_FLAGS_KNOWN, isNativeSolMint } from './constants';
 import { MachineWalletDisc } from './disc';
 import type { MachineWalletErrorName } from './errors';
@@ -32,7 +33,6 @@ export function encodeCashMintPolicy(p: CashMintPolicy): Uint8Array {
 }
 
 export interface SessionParams {
-  sessionAuthority: Uint8Array;
   expirySlot: bigint;
   vaultIndex: number;
   /** 1..=8 distinct program ids, 32 bytes each. */
@@ -59,7 +59,6 @@ function chainError(name: MachineWalletErrorName, detail: string, tag?: string):
  * `RangeError`. Expiry and whether the creator is an authority are not checked.
  */
 export function validateSessionParams(p: SessionParams): void {
-  requireLength(p.sessionAuthority, 32, 'sessionAuthority');
   requireLength(p.mandateHash, 32, 'mandateHash');
   requireByte(p.creator.sigScheme, 'creator.sigScheme');
   requireLength(p.creator.pubkey, 33, 'creator.pubkey');
@@ -76,9 +75,6 @@ export function validateSessionParams(p: SessionParams): void {
     throw chainError('TooManyCashMints', `cash must hold at most ${MAX_CASH_MINTS} entries, got ${p.cash.length}`);
   }
 
-  if (isAllZero(p.sessionAuthority)) {
-    throw chainError('InvalidSessionData', 'sessionAuthority must not be all zero', 'sessionAuthority');
-  }
   if ((p.flags & ~SESSION_FLAGS_KNOWN) !== 0) {
     throw chainError('InvalidSessionData', `unknown flag bits 0x${p.flags.toString(16)}`, 'flags');
   }
@@ -104,7 +100,6 @@ export function validateSessionParams(p: SessionParams): void {
 function sessionFields(p: SessionParams): Uint8Array[] {
   validateSessionParams(p);
   return [
-    p.sessionAuthority,
     u64LE(p.expirySlot),
     u16LE(p.vaultIndex),
     Uint8Array.of(p.allowedPrograms.length),
@@ -120,17 +115,22 @@ function sessionFields(p: SessionParams): Uint8Array[] {
 
 /**
  * keccak256 of the session fields, what `computeCreateSessionMessage` binds. Validates first. Every operand must be
- * in it, or a relayer could swap one after signing.
+ * in it, or a relayer could swap one after signing. `sessionAuthority` is the session key's typed signer address.
  */
-export function hashSessionData(p: SessionParams): Uint8Array {
-  return keccak_256(concatBytes(sessionFields(p)));
+export function hashSessionData(p: SessionParams & { sessionAuthority: Uint8Array }): Uint8Array {
+  return keccak_256(concatBytes([requireLength(p.sessionAuthority, 32, 'sessionAuthority'), ...sessionFields(p)]));
 }
 
-/** `[4] || max_slot(u64 LE) || <sessionFields>`. */
-export function buildCreateSessionIxData(args: SessionParams & { maxSlot: bigint }): Uint8Array {
+/**
+ * `[4] || max_slot(u64 LE) || session key slot(34) || <sessionFields>`. The program derives the address from the slot,
+ * so only an ML-DSA-44 key holds a session.
+ */
+export function buildCreateSessionIxData(args: SessionParams & { maxSlot: bigint; sessionKey: WalletAuthoritySlot }): Uint8Array {
   return concatBytes([
     Uint8Array.of(MachineWalletDisc.CreateSession),
     u64LE(args.maxSlot),
+    requireByte(args.sessionKey.sigScheme, 'sessionKey.sigScheme'),
+    requireLength(args.sessionKey.pubkey, 33, 'sessionKey.pubkey'),
     ...sessionFields(args),
   ]);
 }

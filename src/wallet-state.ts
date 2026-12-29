@@ -8,7 +8,7 @@ import {
   WALLET_ACCOUNT_TAG,
   WALLET_HEADER_SIZE,
 } from './wire-format/constants'
-import { readKnownSlot, SigScheme, type WalletAuthoritySlot } from './wire-format/authority-slot'
+import { readKnownSlot, type WalletAuthoritySlot } from './wire-format/authority-slot'
 
 export { SigScheme } from './wire-format/authority-slot'
 export type { SigSchemeValue, WalletAuthoritySlot } from './wire-format/authority-slot'
@@ -71,11 +71,6 @@ export class WalletNotDeployedError extends Error {
 const slotEqual = (a: WalletAuthoritySlot, b: WalletAuthoritySlot): boolean =>
   a.sigScheme === b.sigScheme && bytesEqual(a.pubkey, b.pubkey)
 
-function isValidAuthorityKey({ sigScheme, pubkey }: WalletAuthoritySlot): boolean {
-  if (sigScheme === SigScheme.MlDsa44) return true
-  return pubkey[32] === 0 && !isAllZero(pubkey.subarray(0, 32))
-}
-
 /** Rejects whatever the program rejects, by throwing. A missing account is for the caller to detect. */
 export function parseWalletState(data: Uint8Array): MachineWalletState {
   if (data.length < WALLET_HEADER_SIZE) {
@@ -106,11 +101,7 @@ export function parseWalletState(data: Uint8Array): MachineWalletState {
 
   const authorities: WalletAuthoritySlot[] = []
   for (let i = 0; i < authorityCount; i++) {
-    const slot = readKnownSlot(data, WALLET_HEADER_SIZE + i * AUTHORITY_SLOT_SIZE, `authority slot ${i}`)
-    if (!isValidAuthorityKey(slot)) {
-      throw new Error(`Invalid authority pubkey in slot ${i}`)
-    }
-    authorities.push(slot)
+    authorities.push(readKnownSlot(data, WALLET_HEADER_SIZE + i * AUTHORITY_SLOT_SIZE, `authority slot ${i}`))
   }
 
   const root = readKnownSlot(data, OFFSET.ROOT, 'root')

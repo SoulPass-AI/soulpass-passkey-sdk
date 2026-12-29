@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest'
 import { governanceQuorum, assertGovernanceQuorum } from '../src/governance-quorum'
 import { SigScheme, type WalletAuthoritySlot } from '../src/wallet-state'
 
-const key = (b: number): WalletAuthoritySlot => ({ sigScheme: SigScheme.Ed25519, pubkey: Uint8Array.from([...new Uint8Array(32).fill(b), 0]) })
+const key = (b: number): WalletAuthoritySlot => ({ sigScheme: SigScheme.MlDsa44, pubkey: new Uint8Array(33).fill(b) })
 const [ROOT, A, B, C] = [key(1), key(2), key(3), key(4)]
 const wallet = (threshold: number, authorities = [ROOT, A, B, C]) => ({ threshold, authorityCount: authorities.length, authorities, root: ROOT })
 

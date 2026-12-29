@@ -35,18 +35,10 @@ const OFF = {
 } as const
 const SLOT = 34
 
-/** `SHA-256(public key) ‖ bump`; its last byte is no Ed25519 pad. */
 const PQ_KEY = new Uint8Array(33).fill(0x42)
 
-/** 32 key bytes + the trailing 0x00 pad. */
-function ed25519SlotForm(fill: number): Uint8Array {
-  const out = new Uint8Array(33)
-  out.fill(fill, 0, 32)
-  return out
-}
-
 const PASSKEY: WalletAuthoritySlot = { sigScheme: SigScheme.MlDsa44, pubkey: PQ_KEY }
-const SE_KEY: WalletAuthoritySlot = { sigScheme: SigScheme.Ed25519, pubkey: ed25519SlotForm(0xcd) }
+const MACHINE_KEY: WalletAuthoritySlot = { sigScheme: SigScheme.MlDsa44, pubkey: new Uint8Array(33).fill(0xcd) }
 
 function writeSlot(buf: Uint8Array, off: number, slot: { sigScheme: number; pubkey: Uint8Array }) {
   buf[off] = slot.sigScheme
@@ -144,8 +136,8 @@ describe('parseWalletState', () => {
     }
   })
 
-  it.each([0, 2, 4, 99])('rejects sig_scheme %i in any authority slot (silent lock-out guard)', (scheme) => {
-    const { data } = makeAccount({ authorities: [PASSKEY, SE_KEY] })
+  it.each([0, 1, 2, 4, 99])('rejects sig_scheme %i in any authority slot (silent lock-out guard)', (scheme) => {
+    const { data } = makeAccount({ authorities: [PASSKEY, MACHINE_KEY] })
     data[OFF.AUTHORITIES + SLOT] = scheme
     expect(() => parseWalletState(data)).toThrow(`Unknown authority slot 1 sig_scheme byte: ${scheme}`)
   })
@@ -153,16 +145,6 @@ describe('parseWalletState', () => {
   it('takes any 33 bytes as an ML-DSA-44 slot, as the program deserializer does: they are a hash', () => {
     const zero: WalletAuthoritySlot = { sigScheme: SigScheme.MlDsa44, pubkey: new Uint8Array(33) }
     expect(parseWalletState(makeAccount({ authorities: [zero], root: zero }).data).root).toEqual(zero)
-  })
-
-  it('rejects a malformed authority key, as the program deserializer does', () => {
-    const badPad = makeAccount({ authorities: [PASSKEY, SE_KEY] }).data
-    badPad[OFF.AUTHORITIES + SLOT + 33] = 0x01
-    const noKey = makeAccount({ authorities: [PASSKEY, SE_KEY] }).data
-    noKey.fill(0, OFF.AUTHORITIES + SLOT + 1)
-    for (const d of [badPad, noKey]) {
-      expect(() => parseWalletState(d)).toThrow(/invalid authority pubkey/i)
-    }
   })
 
   it('rejects an unknown root sig_scheme', () => {
@@ -189,11 +171,11 @@ describe('parseWalletState', () => {
 
   it('accepts a known-scheme pending root with eta 0, as the program does', () => {
     const { data } = makeAccount({
-      authorities: [PASSKEY, SE_KEY],
-      pending: { slot: SE_KEY, eta: 0n },
+      authorities: [PASSKEY, MACHINE_KEY],
+      pending: { slot: MACHINE_KEY, eta: 0n },
     })
     const s = parseWalletState(data)
-    expect(s.pendingRoot).toEqual(SE_KEY)
+    expect(s.pendingRoot).toEqual(MACHINE_KEY)
     expect(s.recoveryEta).toBe(0n)
   })
 
@@ -210,16 +192,16 @@ describe('parseWalletState', () => {
     expect(s.root.pubkey).toEqual(PQ_KEY)
   })
 
-  it('isRoot and findAuthority compare (scheme, pubkey): the same 33 bytes under the other scheme are another authority', () => {
-    for (const root of [PASSKEY, SE_KEY]) {
-      const s = parseWalletState(makeAccount({ authorities: [SE_KEY, PASSKEY], root }).data)
-      const other = root === PASSKEY ? SE_KEY : PASSKEY
+  it('isRoot and findAuthority compare (scheme, pubkey): the same 33 bytes under another scheme are another authority', () => {
+    for (const root of [PASSKEY, MACHINE_KEY]) {
+      const s = parseWalletState(makeAccount({ authorities: [MACHINE_KEY, PASSKEY], root }).data)
+      const other = root === PASSKEY ? MACHINE_KEY : PASSKEY
       expect(isRoot(s, root)).toBe(true)
       expect(isRoot(s, other)).toBe(false)
-      expect(isRoot(s, { ...root, sigScheme: other.sigScheme })).toBe(false)
-      expect(findAuthority(s, SE_KEY)).toBe(0)
+      expect(isRoot(s, { ...root, sigScheme: 1 as never })).toBe(false)
+      expect(findAuthority(s, MACHINE_KEY)).toBe(0)
       expect(findAuthority(s, PASSKEY)).toBe(1)
-      expect(findAuthority(s, { ...root, sigScheme: other.sigScheme })).toBe(-1)
+      expect(findAuthority(s, { ...root, sigScheme: 1 as never })).toBe(-1)
     }
   })
 })
@@ -279,12 +261,8 @@ describe('parseWalletState — layout KAT (program bytes)', () => {
     expect(s.recoveryThreshold).toBe(katField(v, 'recovery_threshold')[0])
     expect(s.authorities).toEqual([slotField(v, 'authority_0'), slotField(v, 'authority_1')])
 
-    const passkey = [slotField(v, 'authority_0'), slotField(v, 'authority_1')].find(
-      (a) => a.sigScheme === SigScheme.MlDsa44,
-    )!
-    expect(s.root).toEqual(passkey)
     expect(s.root).toEqual(slotField(v, 'root'))
-    expect(isRoot(s, passkey)).toBe(true)
+    expect(s.authorities.map((a) => isRoot(s, a))).toEqual([false, true])
   })
 
   it('rejectsRetiredAndForeignTags', () => {

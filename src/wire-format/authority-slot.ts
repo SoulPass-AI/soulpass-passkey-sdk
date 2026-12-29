@@ -1,11 +1,7 @@
 import { AUTHORITY_SLOT_SIZE } from './constants';
 
-/**
- * Mirrors `state.rs::SIG_SCHEME_*`; registering the wrong scheme silently locks the signer out. 0 and 2 are never
- * reused.
- */
+/** Mirrors `state.rs::SIG_SCHEME_*`. 0, 1 and 2 are never reused. */
 export const SigScheme = {
-  Ed25519: 1,
   MlDsa44: 3,
 } as const;
 
@@ -15,7 +11,7 @@ function isKnownSigScheme(b: number): b is SigSchemeValue {
   return (Object.values(SigScheme) as number[]).includes(b);
 }
 
-/** `pubkey` is the 33-byte storage form: Ed25519 key ‖ 0x00, or `SHA-256(ML-DSA-44 public key) ‖ bump`. */
+/** `pubkey` is the 33-byte storage form, `SHA-256(ML-DSA-44 public key) ‖ bump`. */
 export interface WalletAuthoritySlot {
   sigScheme: SigSchemeValue;
   /** A copy, so a cached state does not pin the RPC buffer. */

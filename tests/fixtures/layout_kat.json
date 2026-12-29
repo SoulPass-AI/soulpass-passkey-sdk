@@ -1,5 +1,5 @@
 {
-  "format": "Each vector lists its fields in wire order; bytes_hex is their concatenation. Integers are little-endian; an AuthoritySlot is sig_scheme(1) || pubkey(33): 01 ed25519 = the 32-byte key || 00, 03 ml-dsa-44 = SHA-256(public key) || canonical bump of its typed signer address.",
+  "format": "Each vector lists its fields in wire order; bytes_hex is their concatenation. Integers are little-endian; an AuthoritySlot is sig_scheme(1) || pubkey(33): 03 ml-dsa-44 = SHA-256(public key) || canonical bump of its typed signer address.",
   "vectors": [
     {
       "name": "ml_dsa_44_owner_derivation",
@@ -18,7 +18,7 @@
     },
     {
       "name": "wallet_2auth_ml_dsa_root_pending_recovery",
-      "description": "MachineWallet account data: account_tag 0x57 ('W'), 153-byte header (root = the ML-DSA-44 owner at offset 52, authority_epoch 3, pending recovery to the Ed25519 co-owner with its eta, recovery_threshold 1 at offset 136, session_nonce 11 at offset 137 and governance_nonce 17 at offset 145, independent of nonce 7), then 2 authority slots (Ed25519, ML-DSA-44) = 153 + 2x34 = 221 bytes. The wallet stores no vault: vault i is PDA(machine_vault, wallet, i as u16 LE). With no pending recovery the pending slot is ff || 33 zero bytes and the eta is 0. recovery_threshold 0 means ProposeRecovery needs the spending threshold.",
+      "description": "MachineWallet account data: account_tag 0x57 ('W'), 153-byte header (root = the ML-DSA-44 owner at offset 52, authority_epoch 3, pending recovery to the co-owner with its eta, recovery_threshold 1 at offset 136, session_nonce 11 at offset 137 and governance_nonce 17 at offset 145, independent of nonce 7), then 2 authority slots = 153 + 2x34 = 221 bytes. The wallet stores no vault: vault i is PDA(machine_vault, wallet, i as u16 LE). With no pending recovery the pending slot is ff || 33 zero bytes and the eta is 0. recovery_threshold 0 means ProposeRecovery needs the spending threshold.",
       "fields": [
         {"name": "account_tag", "hex": "57"},
         {"name": "bump", "hex": "fe"},
@@ -29,16 +29,16 @@
         {"name": "creation_slot_le", "hex": "2a00000000000000"},
         {"name": "root", "hex": "03136989f1897382ed3fc66652d6726f2b963c0a02414f1799c9850ad779ba98aaf9"},
         {"name": "authority_epoch_le", "hex": "0300000000000000"},
-        {"name": "pending_root", "hex": "01586666666666666666666666666666666666666666666666666666666666666600"},
+        {"name": "pending_root", "hex": "03be7b04193973a62c6a8f1d73ebcf6a301d12ac51d3be2b1e4567c43e4a4bc927ff"},
         {"name": "recovery_eta_le", "hex": "6a12170000000000"},
         {"name": "recovery_threshold", "hex": "01"},
         {"name": "session_nonce_le", "hex": "0b00000000000000"},
         {"name": "governance_nonce_le", "hex": "1100000000000000"},
-        {"name": "authority_0", "hex": "01586666666666666666666666666666666666666666666666666666666666666600"},
+        {"name": "authority_0", "hex": "03be7b04193973a62c6a8f1d73ebcf6a301d12ac51d3be2b1e4567c43e4a4bc927ff"},
         {"name": "authority_1", "hex": "03136989f1897382ed3fc66652d6726f2b963c0a02414f1799c9850ad779ba98aaf9"}
       ],
       "length": 221,
-      "bytes_hex": "57fe1111111111111111111111111111111111111111111111111111111111111111010207000000000000002a0000000000000003136989f1897382ed3fc66652d6726f2b963c0a02414f1799c9850ad779ba98aaf90300000000000000015866666666666666666666666666666666666666666666666666666666666666006a12170000000000010b0000000000000011000000000000000158666666666666666666666666666666666666666666666666666666666666660003136989f1897382ed3fc66652d6726f2b963c0a02414f1799c9850ad779ba98aaf9"
+      "bytes_hex": "57fe1111111111111111111111111111111111111111111111111111111111111111010207000000000000002a0000000000000003136989f1897382ed3fc66652d6726f2b963c0a02414f1799c9850ad779ba98aaf9030000000000000003be7b04193973a62c6a8f1d73ebcf6a301d12ac51d3be2b1e4567c43e4a4bc927ff6a12170000000000010b00000000000000110000000000000003be7b04193973a62c6a8f1d73ebcf6a301d12ac51d3be2b1e4567c43e4a4bc927ff03136989f1897382ed3fc66652d6726f2b963c0a02414f1799c9850ad779ba98aaf9"
     },
     {
       "name": "session_t_p2_sol_cash1_credit1_sleeve1_ml_dsa_creator",
@@ -121,11 +121,11 @@
     },
     {
       "name": "ix_create_session_disc4",
-      "description": "CreateSession instruction data (the v1 signature binds the funds and session nonce domains, N and S): disc 4 | max_slot_le | session_authority | expiry_slot_le | vault_index_le (u16; signed in the session data hash, fixed for the session's life) | programs_count | programs | mandate_hash | creator sig_scheme | creator pubkey | flags | cash_count | cash (64 B each: mint|per_tx_cap|period_cap|period_slots|lifetime_cap; exactly one entry, required, uses the all-zero SOL mint); accounts [instructions_sysvar, wallet(w), fee_payer(s,w), session(w), system_program]",
+      "description": "CreateSession instruction data (the v1 signature binds the funds and session nonce domains, N and S): disc 4 | max_slot_le | session key slot (the program derives the session authority from it: its typed signer address, which the session data hash, the session PDA and every later instruction use) | expiry_slot_le | vault_index_le (u16; signed in the session data hash, fixed for the session's life) | programs_count | programs | mandate_hash | creator sig_scheme | creator pubkey | flags | cash_count | cash (64 B each: mint|per_tx_cap|period_cap|period_slots|lifetime_cap; exactly one entry, required, uses the all-zero SOL mint); accounts [instructions_sysvar, wallet(w), fee_payer(s,w), session(w), system_program]",
       "fields": [
         {"name": "discriminator", "hex": "04"},
         {"name": "max_slot_le", "hex": "15cd5b0700000000"},
-        {"name": "session_authority", "hex": "3131313131313131313131313131313131313131313131313131313131313131"},
+        {"name": "session_key", "hex": "0326a4e62fe667599adfaf53d0456fa9951461562d01ebe0459087eded6b2295e9fe"},
         {"name": "expiry_slot_le", "hex": "20a1070000000000"},
         {"name": "vault_index_le", "hex": "0300"},
         {"name": "programs_count", "hex": "02"},
@@ -140,8 +140,8 @@
         {"name": "cash_1", "hex": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c140420f00000000008096980000000000c04b03000000000000e1f50500000000"},
         {"name": "cash_2", "hex": "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c20000000000000000002d310100000000401217000000000000c2eb0b00000000"}
       ],
-      "length": 376,
-      "bytes_hex": "0415cd5b0700000000313131313131313131313131313131313131313131313131313131313131313120a107000000000003000251515151515151515151515151515151515151515151515151515151515151515252525252525252525252525252525252525252525252525252525252525252717171717171717171717171717171717171717171717171717171717171717103136989f1897382ed3fc66652d6726f2b963c0a02414f1799c9850ad779ba98aaf90103000000000000000000000000000000000000000000000000000000000000000040420f000000000080841e0000000000c04b030000000000404b4c0000000000c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c140420f00000000008096980000000000c04b03000000000000e1f50500000000c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c20000000000000000002d310100000000401217000000000000c2eb0b00000000"
+      "length": 378,
+      "bytes_hex": "0415cd5b07000000000326a4e62fe667599adfaf53d0456fa9951461562d01ebe0459087eded6b2295e9fe20a107000000000003000251515151515151515151515151515151515151515151515151515151515151515252525252525252525252525252525252525252525252525252525252525252717171717171717171717171717171717171717171717171717171717171717103136989f1897382ed3fc66652d6726f2b963c0a02414f1799c9850ad779ba98aaf90103000000000000000000000000000000000000000000000000000000000000000040420f000000000080841e0000000000c04b030000000000404b4c0000000000c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c140420f00000000008096980000000000c04b03000000000000e1f50500000000c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c20000000000000000002d310100000000401217000000000000c2eb0b00000000"
     },
     {
       "name": "ix_propose_recovery_disc20",
@@ -149,11 +149,11 @@
       "fields": [
         {"name": "discriminator", "hex": "14"},
         {"name": "max_slot_le", "hex": "15cd5b0700000000"},
-        {"name": "sig_scheme", "hex": "01"},
-        {"name": "pubkey", "hex": "586666666666666666666666666666666666666666666666666666666666666600"}
+        {"name": "sig_scheme", "hex": "03"},
+        {"name": "pubkey", "hex": "be7b04193973a62c6a8f1d73ebcf6a301d12ac51d3be2b1e4567c43e4a4bc927ff"}
       ],
       "length": 43,
-      "bytes_hex": "1415cd5b070000000001586666666666666666666666666666666666666666666666666666666666666600"
+      "bytes_hex": "1415cd5b070000000003be7b04193973a62c6a8f1d73ebcf6a301d12ac51d3be2b1e4567c43e4a4bc927ff"
     },
     {
       "name": "ix_cancel_recovery_disc21",
