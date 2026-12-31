@@ -16,11 +16,14 @@ the derivation against the canonical prepared attempt before signing). The refer
 signs, so a transaction cannot be claimed for an attempt it was not signed for:
 
 - **EVM** — a zero-address, zero-value call with the UTF-8 reference as data,
-  always the final call of the signed `executeBatchWithSignature` batch.
+  exactly one in the signed `executeBatchWithSignature` batch, wherever it stands.
 - **Solana** — a Memo instruction carrying the reference, a direct inner
   instruction of the one plain MachineWallet `Execute`. Its bytes are part of
   the inner-instruction hash the authority signs, so the fee payer cannot add
   or alter it.
+
+The wallet checks the prepared payment as the server issued it, and may then add
+one transfer after it: what pays back the network fee.
 
 The server verifies the instruction trace, the reference and the token balance
 changes. The MachineWallet program emits no receipt log and needs no upgrade.
@@ -75,9 +78,9 @@ Selection is deterministic:
   merchant's gross checkout price;
 - an EVM route additionally requires the current browser passkey to be a live
   on-chain MachineAccount owner, a checkout-supported 1-of-n threshold, and
-  a configured sponsored relay. When that relay has a user-side fee, route
-  discovery also checks the fee-token balance and reserves it before reporting
-  how much remains available for the merchant payment.
+  a platform that pays the network on that chain;
+- where the settlement token also pays the network fee, what that is expected to
+  take is held back before a balance counts as available for the merchant payment.
 
 This is a choice among routes snapshotted into the PaymentIntent. After create,
 neither wallet nor browser can change its network, token, gross price, merchant net,
@@ -117,8 +120,9 @@ is one it does not sell.
 The amount passed by the merchant is the gross purchase price. The platform
 computes any merchant protocol fee from server-owned configuration and deducts
 it from merchant settlement in the same stablecoin; this fee never increases
-the purchase price. An independently configured EVM relay fee is user-side,
-shown separately by the wallet, and is not part of merchant pricing.
+the purchase price. What the network costs is the payer's: nothing for most
+payments, shown separately by the wallet when there is one, and never part of
+merchant pricing.
 Every settlement option exposes:
 
 - `amount`: gross purchase price / merchant payment debit;
@@ -131,8 +135,10 @@ platform address, so a later configuration refresh cannot alter a payment
 already shown to the user. Solana submits both SPL transfers in one
 MachineWallet transaction; EVM submits both ERC-20 calls in one MachineAccount
 `executeBatch`. Either both succeed or both revert, and their sum always equals
-the purchase price. If configured, the EVM wallet prepends its user relay-fee
-transfer to that same atomic batch, matching the Swift/CLI submission channel.
+the purchase price. When the network is not free, the wallet ends that same
+transaction by paying whoever fronted it back out of the payer's own money: the
+payer spends more than the purchase price, and what the merchant and the platform
+receive does not change.
 
 The entire user-facing checkout lives at `soulpass.ai/wallet/pay`. The merchant
 page receives only funded route metadata and the final transaction ID; it never
@@ -327,8 +333,8 @@ reason to configure `webhookUrl` for anything above pocket change.
 It is not proof of receipt. Reconciliation queries the exact network and checks:
 
 - transaction success and required confirmations/finality;
-- exact payer and recipient;
-- exact token mint/contract and atomic amount;
+- exact payer and recipient, and that the payer spent at least the purchase price;
+- exact token mint/contract and the exact atomic amount the recipient received;
 - exact protocol-fee amount and platform recipient when the frozen fee is nonzero;
 - exact chain ID / Solana genesis identity.
 

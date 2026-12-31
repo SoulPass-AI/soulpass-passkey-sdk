@@ -30,7 +30,7 @@ export const SOLANA_V2_TRANSACTION_MAX_BYTES = 8192
 export const SOLANA_LEGACY_TRANSACTION_MAX_BYTES = 1232
 export const SOLANA_MAX_COMPUTE_UNITS = 1_400_000
 export const SOLANA_MAX_LOADED_ACCOUNT_BYTES = 64 * 1024 * 1024
-/** Cap on the total priority fee of a first-party v1 transaction; the sponsor rejects anything above it. */
+/** Cap on the total priority fee of a transaction compiled here; the platform rejects anything above it. */
 export const MAX_PRIORITY_FEE_LAMPORTS = 1_400_000n
 const MIN_HEAP_BYTES = 32 * 1024
 const MAX_HEAP_BYTES = 256 * 1024

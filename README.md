@@ -104,8 +104,8 @@ supported mainnets, checks the payer's live USDC balances, prefers Solana, and
 falls back to a funded EVM route. Exact network keys can narrow or override the
 routes. The amount passed to `pay()` is the merchant's purchase price. Any
 merchant protocol fee is included in that price and deducted from settlement,
-matching traditional payment processing. A separately configured EVM relay fee
-remains a user-side execution charge and is shown independently by the wallet.
+matching traditional payment processing. What the network costs, when it is not
+free, is the payer's and is shown separately by the wallet.
 
 When `reference` is present the SDK deterministically derives the idempotency
 key from it, so double-clicks and safe retries converge on the same immutable

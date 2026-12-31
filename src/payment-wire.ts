@@ -47,7 +47,7 @@ export interface PaymentSettlementOption {
   chainType: string
   chainId: string
   assetAddress: string
-  /** Gross purchase price, excluding any separately configured user relay fee. */
+  /** Gross purchase price. What the network costs the payer is not in it. */
   amount: PaymentAmount
   /** Net amount transferred to the merchant after the included protocol fee. */
   merchantReceives: PaymentAmount
