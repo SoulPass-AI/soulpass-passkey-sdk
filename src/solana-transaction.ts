@@ -247,6 +247,12 @@ const WIRE = {
   2: { byte: 0x82, maxBytes: SOLANA_V2_TRANSACTION_MAX_BYTES },
 } as const
 
+const MAX_ACCOUNTS = 64
+
+function assertAccountsFit(count: number): void {
+  if (count > MAX_ACCOUNTS) throw new SolanaTransactionCapacityError(`Solana transaction names ${count} accounts, at most ${MAX_ACCOUNTS} fit`)
+}
+
 type CompiledMessage = V1CompiledTransactionMessage & CompiledTransactionMessageWithLifetime
 
 export class SolanaMessage {
@@ -265,7 +271,7 @@ export class SolanaMessage {
     const config = { priorityFeeLamports: 0n, ...source.config }
     validateSolanaResources(config)
     const h = compiled.header
-    if (compiled.staticAccounts.length > 64) throw new SolanaTransactionCapacityError('Solana transaction exceeds 64 accounts')
+    assertAccountsFit(compiled.staticAccounts.length)
     if (compiled.staticAccounts.length < 1) throw new Error('Invalid account count')
     integerInRange(compiled.instructionHeaders.length, 1, 64, 'instruction count')
     integerInRange(h.numSignerAccounts, 1, compiled.staticAccounts.length, 'signer count')
@@ -437,6 +443,7 @@ export function compileV2Transaction(args: CompileArgs & { typedSigners: readonl
 
 function compile(args: CompileArgs, version: 1 | 2, typedSigners?: readonly SolanaTypedSigner[]): SolanaTransaction {
   validateSolanaResources(args.config)
+  assertAccountsFit(new Set([args.payerKey, ...args.instructions.flatMap(ix => [ix.programId, ...ix.keys.map(key => key.pubkey)])].map(key => key.toBase58())).size)
   if (args.config.priorityFeeLamports > MAX_PRIORITY_FEE_LAMPORTS) throw new Error('Total priority fee exceeds MAX_PRIORITY_FEE_LAMPORTS')
   const compiled = compileTransactionMessage({
     version: 1,

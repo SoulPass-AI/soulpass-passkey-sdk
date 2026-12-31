@@ -44,6 +44,15 @@ describe('v1 transaction boundary', () => {
     expect(() => compile(4097 - overhead)).toThrow('4096')
   })
 
+  it('one account more than fits is a capacity error like one byte more, never a library’s own words', () => {
+    const naming = (accounts: number) => compileV1Transaction({ payerKey: payer.publicKey, recentBlockhash, config, instructions: [new TransactionInstruction({
+      programId: SystemProgram.programId, data: Buffer.alloc(0),
+      keys: Array.from({ length: accounts }, (_, i) => ({ pubkey: new PublicKey(new Uint8Array(32).fill(i + 10)), isSigner: false, isWritable: false })),
+    })] })
+    expect(naming(62).message.staticAccountKeys).toHaveLength(64)
+    expect(() => naming(63)).toThrow(SolanaTransactionCapacityError)
+  })
+
   it('refuses legacy bytes, truncation, trailing data, and unknown signers', () => {
     const tx = transfer()
     const bytes = tx.serialize()
