@@ -235,7 +235,7 @@ describe('builders pinned to the decoder lengths', () => {
     expect(buildCloseSessionIxData(19n)).toEqual(Uint8Array.of(8, 19, 0, 0, 0, 0, 0, 0, 0))
   })
 
-  it('AddAuthority: [9] sig_scheme pubkey(33) new_threshold max_slot = 44 B, new_threshold always 0', () => {
+  it('AddAuthority: [9] sig_scheme pubkey(33) new_threshold max_slot = 44 B, new_threshold 0 unless given', () => {
     const d = buildAddAuthorityIxData({ newSigScheme: 1, newPubkey: pk33, maxSlot: 7n })
     expect(d).toHaveLength(44)
     expect(d[0]).toBe(9)
